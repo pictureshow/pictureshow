@@ -45,7 +45,7 @@ extension SharedPorts {
         detail-actions-season-no-progress|detail-actions/detail-action-slots
         detail-actions-season-with-progress|detail-actions/detail-action-slots
         detail-actions-series-no-progress|detail-actions/detail-action-slots
-        detail-actions-series-shuffle-before-mark-watched|detail-actions/detail-action-slots
+        detail-actions-series-shuffle-last|detail-actions/detail-action-slots
         detail-actions-series-with-progress|detail-actions/detail-action-slots
         detail-actions-video-with-subtitles|detail-actions/detail-action-slots
         episode-marker-code|detail-family/episode-marker
@@ -195,6 +195,8 @@ extension SharedPorts {
         playlist-collage-only-playlists|browse-cards/playlist-collage
         playlist-collage-server-collage-stays-withheld|browse-cards/playlist-collage
         playlist-collage-withheld-entries-give-no-tile|browse-cards/playlist-collage
+        primary-label-movie-resume-says-time-left|detail-family/detail-primary-label
+        primary-label-movie-unknown-length-says-where|detail-family/detail-primary-label
         primary-label-season-resume-says-time-left|detail-family/detail-primary-label
         primary-label-season-rounds-time-up-to-minutes|detail-family/detail-primary-label
         primary-label-season-unstarted-plays|detail-family/detail-primary-label
@@ -261,6 +263,12 @@ extension SharedPorts {
         title-lists.queue.from-a-row|title-lists/list-queue
         title-lists.queue.from-a-row-that-cannot-play|title-lists/list-queue
         title-lists.queue.nothing-plays|title-lists/list-queue
+        title-lists.read.a-show-plays-whole-in-its-place|title-lists/list-read
+        title-lists.read.specials-only-when-nothing-else|title-lists/list-read
+        title-lists.read.fails-at-the-start|title-lists/list-read
+        title-lists.read.fails-in-the-middle|title-lists/list-read
+        title-lists.read.fails-on-a-shows-second-page|title-lists/list-read
+        title-lists.read.goes-on-from-where-it-stopped|title-lists/list-read
         title-lists.place.first|title-lists/list-place
         title-lists.place.moves-on|title-lists/list-place
         title-lists.place.a-title-listed-twice|title-lists/list-place
@@ -286,5 +294,13 @@ extension SharedPorts {
         player-strip-film|detail-family/player-strip
         player-strip-one-chapter|detail-family/player-strip
         player-strip-episode-without-season|detail-family/player-strip
+        numbered-episode-title-plain|detail-family/numbered-episode-title
+        numbered-episode-title-dated|detail-family/numbered-episode-title
+        numbered-episode-title-no-number|detail-family/numbered-episode-title
+        title-lists.show-page.opens-on-what-the-show-plays-next|title-lists/show-page-episode
+        title-lists.show-page.the-one-rested-on|title-lists/show-page-episode
+        title-lists.show-page.another-season-opened|title-lists/show-page-episode
+        title-lists.show-page.next-before-its-season-is-read|title-lists/show-page-episode
+        title-lists.show-page.nothing-next|title-lists/show-page-episode
         """)
 }

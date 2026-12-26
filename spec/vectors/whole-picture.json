@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "suite": "whole-picture",
+  "description": "APP-11: whether the bytes of a picture are all there. They come as hex, or as parts: pairs of hex and how often it is repeated.",
+  "cases": [
+    {"id": "a JPEG to its end mark", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a464946ffd9"}, "expected": {"whole": true}},
+    {"id": "a JPEG cut short", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a464946"}, "expected": {"whole": false}},
+    {"id": "a JPEG of its full length, the rest not written yet", "operation": "whole-picture", "input": {"hex": "ffd8ffe000104a46494600000000000000000000000000000000000000000000"}, "expected": {"whole": false}},
+    {"id": "a PNG to its last chunk", "operation": "whole-picture", "input": {"hex": "89504e470d0a1a0a0000000049454e44ae426082"}, "expected": {"whole": true}},
+    {"id": "a PNG cut short", "operation": "whole-picture", "input": {"hex": "89504e470d0a1a0a0000000d49484452"}, "expected": {"whole": false}},
+    {"id": "a WebP as long as it says", "operation": "whole-picture", "input": {"hex": "524946460800000057454250aabbccdd"}, "expected": {"whole": true}},
+    {"id": "a WebP shorter than it says", "operation": "whole-picture", "input": {"hex": "524946460c00000057454250aabbccdd"}, "expected": {"whole": false}},
+    {"id": "nothing", "operation": "whole-picture", "input": {"hex": ""}, "expected": {"whole": false}},
+    {"id": "a kind of file it doesn't know", "operation": "whole-picture", "input": {"hex": "3c7376673e3c2f7376673e"}, "expected": {"whole": true}},
+    {"id": "one that ends in sixteen zeros", "operation": "whole-picture", "input": {"hex": "3c73766700000000000000000000000000000000"}, "expected": {"whole": false}},
+    {"id": "a JPEG with one block of 4096 bytes in it not written yet", "operation": "whole-picture", "input": {"parts": [["ffd8ffda", 1], ["07", 4092], ["00", 4096], ["07ffd9", 1]]}, "expected": {"whole": false}},
+    {"id": "a JPEG whose picture has a long run of zeros that fills no block", "operation": "whole-picture", "input": {"parts": [["ffd8ffda", 1], ["07", 4096], ["00", 8000], ["07ffd9", 1]]}, "expected": {"whole": true}},
+    {"id": "a JPEG with such a block before its picture begins", "operation": "whole-picture", "input": {"parts": [["ffd8ffe2", 1], ["01", 4092], ["00", 4096], ["ffda07ffd9", 1]]}, "expected": {"whole": true}}
+  ]
+}

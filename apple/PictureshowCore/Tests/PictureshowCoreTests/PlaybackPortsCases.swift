@@ -27,6 +27,31 @@ extension SharedPorts {
         frame-rate-match.native-fractional|frame-rate-match/frame-rate-mode
         frame-rate-match.preserve-hdr|frame-rate-match/frame-rate-mode
         frame-rate-match.same-resolution|frame-rate-match/frame-rate-mode
+        hdr10-base.profile-8-id-6|hdr10-base/ask
+        hdr10-base.profile-8-id-1|hdr10-base/ask
+        hdr10-base.on-a-dolby-vision-device|hdr10-base/ask
+        hdr10-base.4k-that-fits|hdr10-base/ask
+        hdr10-base.profile-5-has-no-hdr10-picture|hdr10-base/ask
+        hdr10-base.profile-7-can-hold-a-second-picture|hdr10-base/ask
+        hdr10-base.unknown-profile|hdr10-base/ask
+        hdr10-base.sdr-id|hdr10-base/ask
+        hdr10-base.hlg-id|hdr10-base/ask
+        hdr10-base.unknown-id|hdr10-base/ask
+        hdr10-base.hlg-transfer|hdr10-base/ask
+        hdr10-base.unknown-transfer|hdr10-base/ask
+        hdr10-base.eight-bit-picture|hdr10-base/ask
+        hdr10-base.av1|hdr10-base/ask
+        hdr10-base.a-valid-type-needs-no-second-question|hdr10-base/ask
+        hdr10-base.sdr-screen|hdr10-base/ask
+        hdr10-base.hlg-only-screen|hdr10-base/ask
+        hdr10-base.eight-bit-decoder|hdr10-base/ask
+        hdr10-base.decoder-without-hdr10|hdr10-base/ask
+        hdr10-base.larger-than-the-decoder|hdr10-base/ask
+        hdr10-base.software-decoder|hdr10-base/ask
+        hdr10-base.unknown-size|hdr10-base/ask
+        hdr10-base.answer-plays-as-it-is|hdr10-base/keep
+        hdr10-base.answer-streams-as-it-is|hdr10-base/keep
+        hdr10-base.answer-still-converts|hdr10-base/keep
         invalid-profile|playback-formats/range
         missing-range|playback-formats/range
         play-11.burned-in-line|subtitle-timing/burned-in
@@ -208,6 +233,22 @@ extension SharedPorts {
         playback-settings.subtitle.appearance-roundtrip|playback-settings/subtitle-style
         playback-settings.subtitle.defaults|playback-settings/subtitle-style
         playback-settings.subtitle.invalid-values|playback-settings/subtitle-style
+        playback-start.a-title-that-played-and-then-broke-keeps-its-place|playback-start/stop-failed
+        playback-start.one-that-never-played-stops-as-failed|playback-start/stop-failed
+        playback-start.one-without-a-length-stops-as-failed|playback-start/stop-failed
+        a JPEG to its end mark|whole-picture/whole-picture
+        a JPEG cut short|whole-picture/whole-picture
+        a JPEG of its full length, the rest not written yet|whole-picture/whole-picture
+        a PNG to its last chunk|whole-picture/whole-picture
+        a PNG cut short|whole-picture/whole-picture
+        a WebP as long as it says|whole-picture/whole-picture
+        a WebP shorter than it says|whole-picture/whole-picture
+        nothing|whole-picture/whole-picture
+        a kind of file it doesn't know|whole-picture/whole-picture
+        one that ends in sixteen zeros|whole-picture/whole-picture
+        a JPEG with one block of 4096 bytes in it not written yet|whole-picture/whole-picture
+        a JPEG whose picture has a long run of zeros that fills no block|whole-picture/whole-picture
+        a JPEG with such a block before its picture begins|whole-picture/whole-picture
         playback-start.a-lost-connection-is-not-the-end|playback-start/broke-off
         playback-start.a-lost-connection-of-unknown-length-is-not-the-end|playback-start/broke-off
         playback-start.an-end-with-the-connection-whole-is-the-end|playback-start/broke-off
@@ -253,6 +294,50 @@ extension SharedPorts {
         playback-start.a-proxy-without-its-server-is-a-lost-server|playback-start/unanswered
         playback-start.a-refusal-is-an-answer|playback-start/unanswered
         playback-start.a-failure-of-another-kind-is-no-lost-server|playback-start/unanswered
+        playback-start.reach-an-answer-however-late|playback-start/server-reach
+        playback-start.reach-a-refusal-is-an-answer|playback-start/server-reach
+        playback-start.reach-a-proxy-without-its-server|playback-start/server-reach
+        playback-start.reach-nobody-takes-the-connection|playback-start/server-reach
+        playback-start.reach-no-network|playback-start/server-reach
+        playback-start.reach-a-connection-counts-for-more-than-the-networks|playback-start/server-reach
+        playback-start.reach-text-slow|playback-start/reach-text
+        playback-start.reach-text-a-failure-the-server-answered-keeps-its-own|playback-start/reach-text
+        playback-start.reach-text-unreachable-while-playing|playback-start/reach-text
+        playback-start.reach-text-unreachable-while-starting|playback-start/reach-text
+        playback-start.reach-text-no-network|playback-start/reach-text
+        playback-start.reach-text-no-promise-once-it-stops-looking|playback-start/reach-text
+        playback-start.look-again-soon-at-first|playback-start/look-wait
+        playback-start.look-again-calmer-later|playback-start/look-wait
+        playback-start.look-often-without-a-network|playback-start/look-wait
+        playback-start.look-no-more-after-half-an-hour|playback-start/look-wait
+        playback-start.wait-index-arrives-slowly|playback-start/start-wait
+        playback-start.wait-less-than-the-film-needs|playback-start/start-wait
+        playback-start.wait-never-fast-enough|playback-start/start-wait
+        playback-start.wait-index-never-ends|playback-start/start-wait
+        playback-start.wait-decoder-hangs-with-a-full-buffer|playback-start/start-wait
+        playback-start.wait-sparse-index|playback-start/start-wait
+        playback-start.wait-silence-in-a-row|playback-start/start-wait
+        playback-start.wait-silence-ends-it|playback-start/start-wait
+        playback-start.wait-unknown-bitrate|playback-start/start-wait
+        playback-start.wait-player-that-cannot-tell|playback-start/start-wait
+        playback-start.wait-longer-after-a-conversion|playback-start/start-wait
+        playback-start.tries-server-that-never-sends|playback-start/start-tries
+        playback-start.tries-second-ask-is-answered|playback-start/start-tries
+        playback-start.tries-silence-after-some-of-it|playback-start/start-tries
+        playback-start.tries-conversion-sends-nothing|playback-start/start-tries
+        playback-start.tries-conversion-refused|playback-start/start-tries
+        playback-start.tries-no-second-round|playback-start/start-tries
+        playback-start.tries-back-and-silent|playback-start/start-tries
+        playback-start.tries-conversion-that-sent|playback-start/start-tries
+        playback-start.tries-original-that-broke|playback-start/start-tries
+        playback-start.tries-always-converted|playback-start/start-tries
+        playback-start.tries-all-of-it|playback-start/start-tries
+        playback-start.tries-decoder-that-hung|playback-start/start-tries
+        playback-start.tries-refused-before-any-byte|playback-start/start-tries
+        playback-start.tries-cut-twice|playback-start/start-tries
+        playback-start.tries-silent-then-cut|playback-start/start-tries
+        playback-start.tries-cut-then-silent|playback-start/start-tries
+        playback-start.tries-cut-and-the-conversion-silent|playback-start/start-tries
         player-finish.boost-availability|player-finish/dialogue-boost-availability
         player-finish.boost-compressor-curve|player-finish/dialogue-boost-compressor
         player-finish.sleep-30-counts-across-autoplayed-episodes|player-finish/sleep-timer

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "suite": "detail-actions",
-  "description": "CAT-05/06: TV detail, series and season action order and presentation. One prominent primary pill leads, optional Play from start sits beside it when there is progress (or reserved during a playback return, never on missing episodes or natural-end Play again), followed by a compact row of round icon buttons with captions: Favorite, optional Download, optional Find subtitles (leaf items), optional Trailer (Movie/Series), and Mark watched last (never beside Play).",
+  "description": "CAT-05/06: TV detail, series and season action order and presentation. One white Play/Resume pill leads; round buttons with their names underneath follow: From start when there is progress (or reserved during a playback return, never on missing episodes or natural-end Play again), Mark watched, Favorite, then Download, Find subtitles (leaf items) and Trailer (Movie/Series) where the page has no More to hold them, and Shuffle (Series).",
   "cases": [
     {
-      "id": "detail-actions-series-shuffle-before-mark-watched",
+      "id": "detail-actions-series-shuffle-last",
       "operation": "detail-action-slots",
       "input": {
         "itemType": "Series",
@@ -20,11 +20,11 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "trailer", "presentation": "icon" },
-        { "target": "shuffle", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "shuffle", "presentation": "icon" }
       ],
       "note": "Judgement r6 item 10: a Series page offers Shuffle (a random episode), as Jellyfin's and Plex's show pages do."
     },
@@ -45,8 +45,8 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "favorite", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "played", "presentation": "icon" },
+        { "target": "favorite", "presentation": "icon" }
       ]
     },
     {
@@ -65,11 +65,11 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
         { "target": "subtitles", "presentation": "icon" },
-        { "target": "trailer", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "trailer", "presentation": "icon" }
       ]
     },
     {
@@ -88,12 +88,12 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
         { "target": "subtitles", "presentation": "icon" },
-        { "target": "trailer", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "trailer", "presentation": "icon" }
       ]
     },
     {
@@ -112,9 +112,9 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
-        { "target": "favorite", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
+        { "target": "favorite", "presentation": "icon" }
       ]
     },
     {
@@ -133,9 +133,9 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
-        { "target": "favorite", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
+        { "target": "favorite", "presentation": "icon" }
       ]
     },
     {
@@ -154,8 +154,8 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "favorite", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "played", "presentation": "icon" },
+        { "target": "favorite", "presentation": "icon" }
       ]
     },
     {
@@ -174,10 +174,10 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
-        { "target": "subtitles", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "subtitles", "presentation": "icon" }
       ]
     },
     {
@@ -196,11 +196,11 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
-        { "target": "subtitles", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "subtitles", "presentation": "icon" }
       ]
     },
     {
@@ -219,8 +219,8 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "favorite", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "played", "presentation": "icon" },
+        { "target": "favorite", "presentation": "icon" }
       ]
     },
     {
@@ -239,10 +239,10 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
-        { "target": "trailer", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "trailer", "presentation": "icon" }
       ]
     },
     {
@@ -261,11 +261,11 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
-        { "target": "trailer", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "trailer", "presentation": "icon" }
       ]
     },
     {
@@ -284,9 +284,9 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
-        { "target": "download", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "download", "presentation": "icon" }
       ]
     },
     {
@@ -305,10 +305,10 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
-        { "target": "from-start", "presentation": "secondary-pill" },
+        { "target": "from-start", "presentation": "icon" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
-        { "target": "download", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "download", "presentation": "icon" }
       ]
     },
     {
@@ -327,10 +327,10 @@
       },
       "expected": [
         { "target": "primary", "presentation": "primary" },
+        { "target": "played", "presentation": "icon" },
         { "target": "favorite", "presentation": "icon" },
         { "target": "download", "presentation": "icon" },
-        { "target": "subtitles", "presentation": "icon" },
-        { "target": "played", "presentation": "icon" }
+        { "target": "subtitles", "presentation": "icon" }
       ]
     },
     {

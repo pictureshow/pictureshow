@@ -23,11 +23,23 @@ public enum GridNavigation {
     public static func holdRelease(index: Int, columns: Int, count: Int, pageFailed: Bool = false) -> GridVerticalMove {
         verticalMove(index: index, columns: columns, count: count, down: true, loadingMore: false, pageFailed: pageFailed)
     }
-    public static let sorts = [
-        ("SortName", "Name"), ("DateCreated", "Date added"), ("PremiereDate", "Release date"),
-        ("DatePlayed", "Date played"), ("CommunityRating", "Community rating"), ("CriticRating", "Critic rating"),
-        ("OfficialRating", "Parental rating"), ("Runtime", "Runtime"), ("PlayCount", "Play count"), ("Random", "Random")
-    ]
+    public static var sorts: [(String, String)] {
+        [
+            // For translators: a way to sort a library: by name.
+            ("SortName", tr("Name")),
+            ("DateCreated", tr("Date added")),
+            ("PremiereDate", tr("Release date")),
+            ("DatePlayed", tr("Date played")),
+            ("CommunityRating", tr("Community rating")),
+            ("CriticRating", tr("Critic rating")),
+            ("OfficialRating", tr("Parental rating")),
+            // For translators: a way to sort a library: by length.
+            ("Runtime", tr("Runtime")),
+            ("PlayCount", tr("Play count")),
+            // For translators: a way to sort a library: in no order.
+            ("Random", tr("Random"))
+        ]
+    }
     public static func sortHasDirection(_ field: String) -> Bool { field != "Random" }
     public static func defaultSortDescending(_ field: String) -> Bool {
         ["DateCreated", "PremiereDate", "DatePlayed", "CommunityRating", "CriticRating", "Runtime", "PlayCount"].contains(field)
@@ -37,9 +49,10 @@ public enum GridNavigation {
         return "\(min(focusedIndex, total - 1) + 1) / \(total)"
     }
     public static func stripDetail(sortBy: String, descending: Bool) -> String {
-        let (field, title) = sorts.first { $0.0 == sortBy } ?? sorts[0]
+        let current = sorts
+        let (field, title) = current.first { $0.0 == sortBy } ?? current[0]
         if !sortHasDirection(field) { return title }
-        return "\(title), \(descending ? "descending" : "ascending")"
+        return descending ? tr("{sort}, descending", ["sort": title]) : tr("{sort}, ascending", ["sort": title])
     }
     public static func fixedHeadCollapses(fontScale: Float, contentFocused: Bool, assistiveServiceInUse: Bool) -> Bool {
         contentFocused && !assistiveServiceInUse && fontScale > unboundedTitleFontScale
@@ -61,6 +74,10 @@ public enum ServerLabels {
         let repeats = all.filter { seen.insert("\($0.id)\u{0}\($0.url.absoluteString)").inserted }
             .filter { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame }.count > 1
         return repeats ? "\(name) · \(server.url.absoluteString)" : name
+    }
+    /// The same as people write it: an address without its https://.
+    public static func spoken(_ server: Server, all: [Server]) -> String {
+        label(server, all: all).replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
     }
 }
 

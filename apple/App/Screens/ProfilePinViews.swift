@@ -8,6 +8,8 @@ import PictureshowCore
 struct PinPad<Actions: View>: View {
     let title: String
     var subtitle: String?
+    /// Room for the longest sentence of a step, so the keys stay where they were when a shorter one follows.
+    var steady: CGFloat? = nil
     var note: String = ""
     /// Keys rest while a check runs or a wait lasts, so nobody types a PIN that would be thrown away.
     var keysOn: Bool = true
@@ -21,40 +23,25 @@ struct PinPad<Actions: View>: View {
     @State private var pin = ""
     @FocusState private var focus: String?
 
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var height
+    /// A phone on its side hasn't the height for the words and four rows of keys: they stand side by side.
+    private var low: Bool { height == .compact && !padHidden }
+    #else
+    private let low = false
+    #endif
+
     var body: some View {
-        VStack(spacing: platformValue(tv: 22, touch: 14)) {
-            Text(title).font(platformValue(tv: Font.title2, touch: Font.title3).weight(.bold)).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            if let subtitle {
-                Text(subtitle).font(.callout).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+        let layout = low ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(spacing: platformValue(tv: 22, touch: 14)))
+        layout {
+            VStack(spacing: platformValue(tv: 22, touch: 14)) {
+                words
+                if low { choices }
             }
-            Text(pin.isEmpty ? "–" : String(repeating: "●", count: pin.count))
-                .font(.title.monospaced()).frame(minHeight: platformValue(tv: 56, touch: 40))
-                .accessibilityLabel(pin.isEmpty ? "No digits entered" : "\(pin.count) digit\(pin.count == 1 ? "" : "s") entered")
-                .accessibilityIdentifier("pin.dots")
-            Text(note).font(.callout).foregroundStyle(Theme.warning).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: platformValue(tv: 34, touch: 22))
-                .accessibilityIdentifier("pin.note")
-            if !padHidden {
-                VStack(spacing: platformValue(tv: 18, touch: 12)) {
-                    ForEach(["123", "456", "789"], id: \.self) { row in
-                        HStack(spacing: platformValue(tv: 22, touch: 16)) {
-                            ForEach(Array(row), id: \.self) { digit in key(String(digit)) { type(digit) } }
-                        }
-                    }
-                    HStack(spacing: platformValue(tv: 22, touch: 16)) {
-                        key("⌫", label: "Delete last digit", enabled: keysOn && !pin.isEmpty, id: "delete") { pin = String(pin.dropLast()) }
-                        key("0") { type("0") }
-                        key("OK", enabled: keysOn && !pin.isEmpty, primary: true, id: "ok") { if keysOn, !pin.isEmpty { submit(pin) } }
-                    }
-                }
-            }
-            VStack(spacing: platformValue(tv: 14, touch: 6)) { actions() }
-                .padding(.top, platformValue(tv: 12, touch: 6))
+            if !padHidden { pad }
+            if !low { choices }
         }
-        .frame(maxWidth: platformValue(tv: 720, touch: 380))
+        .frame(maxWidth: platformValue(tv: 720, touch: low ? 680 : 380))
         .onChange(of: clearSignal) { _, _ in pin = "" }
         // A disabled key can't hold focus, so after OK (or a wait) the remote would have nothing lit: back to 1.
         .onChange(of: pin.isEmpty) { _, empty in if empty, focus == "ok" || focus == "delete" { focus = "1" } }
@@ -62,18 +49,58 @@ struct PinPad<Actions: View>: View {
         .defaultFocus($focus, padHidden ? nil : "1")
     }
 
+    @ViewBuilder private var words: some View {
+        Text(title).look(platformValue(tv: .pageName, touch: .rowHeading)).multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
+        if let subtitle {
+            Text(subtitle).look(.body).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: steady, alignment: .top)
+        }
+        Text(pin.isEmpty ? "–" : String(repeating: "●", count: pin.count))
+            .font(.title.monospaced()).tracking(platformValue(tv: 12, touch: 7)).frame(minHeight: platformValue(tv: 56, touch: 40))
+            .accessibilityLabel(pin.isEmpty ? tr("No digits entered") : trn(pin.count, "{n} digit entered", "{n} digits entered"))
+            .accessibilityIdentifier("pin.dots")
+        Text(note).look(.body).foregroundStyle(Theme.warning).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: platformValue(tv: 34, touch: 22))
+            .accessibilityIdentifier("pin.note")
+    }
+
+    private var pad: some View {
+        VStack(spacing: platformValue(tv: 18, touch: 12)) {
+            ForEach(["123", "456", "789"], id: \.self) { row in
+                HStack(spacing: platformValue(tv: 22, touch: 16)) {
+                    ForEach(Array(row), id: \.self) { digit in key(String(digit)) { type(digit) } }
+                }
+            }
+            HStack(spacing: platformValue(tv: 22, touch: 16)) {
+                key("⌫", label: tr("Delete last digit"), enabled: keysOn && !pin.isEmpty, id: "delete") { pin = String(pin.dropLast()) }
+                key("0") { type("0") }
+                key(tr("OK"), enabled: keysOn && !pin.isEmpty, primary: true, id: "ok") { if keysOn, !pin.isEmpty { submit(pin) } }
+            }
+        }
+    }
+
+    private var choices: some View {
+        VStack(spacing: platformValue(tv: 14, touch: 6)) { actions() }
+            .padding(.top, platformValue(tv: 12, touch: 6))
+    }
+
     private func type(_ digit: Character) {
         if keysOn, !padHidden, pin.count < ProfilePin.maxLength { pin.append(digit) }
     }
 
     private func key(_ text: String, label: String? = nil, enabled: Bool? = nil, primary: Bool = false, id: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        // A key that can't be pressed yet looks like the others: dark words on a dimmed bright key can't be read.
+        let primary = primary && (enabled ?? keysOn)
+        return Button(action: action) {
             Text(text)
-                .font(platformValue(tv: Font.title3, touch: Font.title2).weight(primary ? .bold : .medium))
+                .look(.rowHeading, primary ? .bold : .medium)
                 .frame(width: platformValue(tv: 150, touch: 84), height: platformValue(tv: 76, touch: 58))
                 #if !os(tvOS)
-                .foregroundStyle(primary ? Theme.onAccent : .primary)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(primary ? Theme.accent : Theme.surface))
+                .foregroundStyle(primary ? Theme.onMain : Theme.text)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(primary ? Theme.main : Theme.quietButton))
                 .contentShape(Rectangle())
                 #endif
         }
@@ -92,7 +119,7 @@ struct PinPad<Actions: View>: View {
 
 #if os(tvOS)
 /// A pad key on Apple TV. The bordered system style takes the app tint for both fill and digit, so unfocused digits
-/// vanished; here the digit stays white on the surface, the focused key goes white with a dark digit and lifts.
+/// vanished; here the digit stays white on the surface, the focused key goes white with a dark digit .
 private struct PinKeyStyle: ButtonStyle {
     let primary: Bool
     func makeBody(configuration: Configuration) -> some View { PinKeyBody(configuration: configuration, primary: primary) }
@@ -104,11 +131,10 @@ private struct PinKeyBody: View {
     @Environment(\.isFocused) private var focused
     var body: some View {
         configuration.label
-            .foregroundStyle(focused ? Color.black : (primary ? Theme.onAccent : Color.white))
+            .foregroundStyle(focused ? Theme.onFocused : Theme.text)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(focused ? Color.white : (primary ? Theme.accent : Color.white.opacity(0.12))))
-            .scaleEffect(configuration.isPressed ? 0.96 : (focused ? 1.08 : 1))
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 16, y: 10)
+                .fill(focused ? Theme.focused : Theme.quietButton))
+            .scaleEffect(configuration.isPressed ? DesignTokens.pressScale : 1)
             .animation(LookSettings.motion(.easeOut(duration: 0.12)), value: focused)
     }
 }
@@ -142,11 +168,11 @@ struct PinEntry<Actions: View>: View {
 
     private var shownNote: String {
         if app.pins.unreadable.contains(key) {
-            return "This PIN couldn't be read on this device, so the viewer stays locked. Sign in with the password, then set a new PIN in Settings."
+            return tr("This PIN couldn't be read on this device, so the viewer stays locked. Sign in with the password, then set a new PIN in Settings.")
         }
-        if passwordOnly { return "Too many wrong PINs, so the PIN is off. Sign in with the password, then set a new PIN in Settings." }
-        if waitSeconds >= 60 { return "Too many tries. Try again in \((waitSeconds + 59) / 60) min." }
-        if waitSeconds > 0 { return "Too many tries. Try again in \(waitSeconds) s." }
+        if passwordOnly { return tr("Too many wrong PINs, so the PIN is off. Sign in with the password, then set a new PIN in Settings.") }
+        if waitSeconds >= 60 { return tr("Too many tries. Try again in {n} min.", ["n": counted((waitSeconds + 59) / 60)]) }
+        if waitSeconds > 0 { return tr("Too many tries. Try again in {n} s.", ["n": counted(waitSeconds)]) }
         return note
     }
 
@@ -160,10 +186,10 @@ struct PinEntry<Actions: View>: View {
             tries += 1
             switch result {
             case .unlocked: note = ""; onUnlocked()
-            case .wrong: note = "That PIN didn't match. Try again."
+            case .wrong: note = tr("That PIN didn't match. Try again.")
             case .wait: note = ""; waitRevision += 1
             case .lockedOut: note = ""
-            case .unavailable: note = "The PIN couldn't be checked on this device, so the viewer stays locked. Sign in with the password."
+            case .unavailable: note = tr("The PIN couldn't be checked on this device, so the viewer stays locked. Sign in with the password.")
             }
         }
     }
@@ -186,9 +212,9 @@ struct PinAction: View {
     var body: some View {
         Button(title, action: action)
             #if os(tvOS)
-            .buttonStyle(TVActionStyle(prominent: false))
+            .buttonStyle(TVActionStyle())
             #else
-            .font(.callout.weight(.semibold))
+            .look(.body, .semibold)
             .frame(minHeight: 44)
             #endif
             .accessibilityIdentifier("pin.\(id)")
@@ -204,10 +230,10 @@ struct ProfileLockScreen: View {
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
-                PinEntry(key: account.key, title: "Enter the PIN for \(account.username)",
-                         subtitle: "This viewer has a PIN on this device.", onUnlocked: {}) {
-                    PinAction(title: "Switch user", id: "switch") { app.leaveLockedViewer() }
-                    PinAction(title: "Forgot the PIN? Use the password", id: "password") { app.signingInAgain = account }
+                PinEntry(key: account.key, title: tr("Enter the PIN for {user}", ["user": account.username]),
+                         subtitle: tr("This viewer has a PIN on this device."), onUnlocked: {}) {
+                    PinAction(title: tr("Switch user"), id: "switch") { leave() }
+                    PinAction(title: tr("Forgot the PIN? Sign in with the password"), id: "password") { app.signingInAgain = account }
                 }
                 .padding(.vertical, platformValue(tv: 40, touch: 32))
                 .padding(.horizontal, Theme.gutter)
@@ -218,9 +244,17 @@ struct ProfileLockScreen: View {
         }
         .pageBackground()
         #if os(tvOS)
-        .onExitCommand { app.leaveLockedViewer() }
+        .onExitCommand { leave() }
         #endif
         .accessibilityIdentifier("pin.lock")
+    }
+
+    private func leave() {
+        #if os(iOS)
+        // The code that opened the app was scanned for this viewer.
+        app.scanned = nil
+        #endif
+        app.leaveLockedViewer()
     }
 }
 
@@ -230,12 +264,12 @@ struct ProfilePinSwitchSheet: View {
     let account: Account
 
     var body: some View {
-        PinEntry(key: account.key, title: "Enter the PIN for \(account.username)", onUnlocked: { app.choose(account) }) {
-            PinAction(title: "Forgot the PIN? Use the password", id: "password") {
+        PinEntry(key: account.key, title: tr("Enter the PIN for {user}", ["user": account.username]), onUnlocked: { app.choose(account) }) {
+            PinAction(title: tr("Forgot the PIN? Sign in with the password"), id: "password") {
                 app.pinSwitch = nil
                 app.signingInAgain = account
             }
-            PinAction(title: "Cancel", id: "cancel") { app.pinSwitch = nil }
+            PinAction(title: tr("Cancel"), id: "cancel") { app.pinSwitch = nil }
         }
         .padding(platformValue(tv: 40, touch: 24))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -254,22 +288,25 @@ struct ProfilePinSetup: View {
     @State private var tries = 0
 
     var body: some View {
-        PinPad(title: first == nil ? "Choose a PIN" : "Type the PIN again",
-               // Both steps keep a subtitle so the keys stay where they were.
-               subtitle: first == nil ? "\(ProfilePin.minLength) to \(ProfilePin.maxLength) digits. Pictureshow asks for it before anyone opens \(name) on this device."
-                                      : "Type the same PIN again to turn it on for \(name).",
+        PinPad(title: first == nil ? tr("Choose a PIN") : tr("Type the PIN again"),
+               subtitle: first == nil
+                   ? tr("{least} to {most} digits. Pictureshow asks for it before anyone opens {user} on this device.",
+                        ["least": counted(ProfilePin.minLength), "most": counted(ProfilePin.maxLength), "user": name])
+                   : tr("Type the same PIN again to turn it on for {user}.", ["user": name]),
+               steady: platformValue(tv: nil, touch: 44),
                note: note, clearSignal: tries, submit: submit) {
-            PinAction(title: "Cancel", id: "cancel", action: onCancel)
+            PinAction(title: tr("Cancel"), id: "cancel", action: onCancel)
         }
     }
 
     private func submit(_ pin: String) {
         tries += 1
         guard let chosen = first else {
-            if ProfilePin.valid(pin) { first = pin; note = "" } else { note = "A PIN is \(ProfilePin.minLength) to \(ProfilePin.maxLength) digits." }
+            if ProfilePin.valid(pin) { first = pin; note = "" }
+            else { note = tr("A PIN is {least} to {most} digits.", ["least": counted(ProfilePin.minLength), "most": counted(ProfilePin.maxLength)]) }
             return
         }
-        if chosen == pin { onDone(pin) } else { first = nil; note = "Those PINs didn't match. Type the new PIN again." }
+        if chosen == pin { onDone(pin) } else { first = nil; note = tr("Those PINs didn't match. Type the new PIN again.") }
     }
 }
 
@@ -292,31 +329,29 @@ struct ProfilePinSettingsSection: View {
             let lock = app.pins.lock(account.key)
             let hasPin = app.pins.hasPin(account.key)
             SettingsBlock {
-                SettingsButton(hasPin ? "Change PIN" : "Set a PIN",
-                               note: hasPin ? "On. Asked when switching to \(account.username)." : "Asks for it before anyone on this device opens \(account.username).") {
+                SettingsButton(hasPin ? tr("Change PIN") : tr("Set a PIN")) {
                     start(.newPin, account)
                 }
                 .accessibilityIdentifier("settings.pin")
+                // On this one row: a list hands a section's sheet to each of its rows, and then they close one another.
+                // Closing the sheet ends a permission the new-PIN screen never used (AUTH-19); the viewer changing ends
+                // it in the store.
+                .sheet(item: $flow, onDismiss: { app.pins.dropChangeGrant() }) { current in
+                    sheet(current, account: account, askOnStart: lock?.askOnStart ?? true).environmentObject(app)
+                }
+                // Leaving the PIN settings ends a password proof too (AUTH-19). A sheet over the section (tvOS presents
+                // it full screen) is not leaving.
+                .onDisappear { if flow == nil { app.pins.leftPinSettings() } }
                 if let lock {
-                    SettingsToggle("Ask when Pictureshow opens",
-                                   note: lock.askOnStart ? "Every time Pictureshow starts." : "Only when someone switches to \(account.username).",
-                                   isOn: Binding(get: { lock.askOnStart }, set: { start(.askOnStart($0), account) }))
+                    SettingsToggle(tr("Ask when Pictureshow opens"), isOn: Binding(get: { lock.askOnStart }, set: { start(.askOnStart($0), account) }))
                         .accessibilityIdentifier("settings.pin-ask-on-open")
                 }
                 if hasPin {
-                    SettingsButton("Turn off PIN", role: .destructive) { start(.remove, account) }
+                    SettingsButton(tr("Turn off PIN"), role: .destructive) { start(.remove, account) }
                         .accessibilityIdentifier("settings.pin-remove")
                 }
                 if let error { SettingsNote(error, warning: true) }
             }
-            // Closing the sheet ends a permission the new-PIN screen never used (AUTH-19); the viewer changing ends it in
-            // the store.
-            .sheet(item: $flow, onDismiss: { app.pins.dropChangeGrant() }) { current in
-                sheet(current, account: account, askOnStart: lock?.askOnStart ?? true).environmentObject(app)
-            }
-            // Leaving the PIN settings ends a password proof too (AUTH-19). A sheet over the section (tvOS presents
-            // it full screen) is not leaving.
-            .onDisappear { if flow == nil { app.pins.leftPinSettings() } }
         }
     }
 
@@ -329,10 +364,10 @@ struct ProfilePinSettingsSection: View {
     @ViewBuilder private func sheet(_ current: PinFlow, account: Account, askOnStart: Bool) -> some View {
         Group {
             if !current.confirmed {
-                PinEntry(key: account.key, title: "Enter the current PIN for \(account.username)", confirmingChange: true, onUnlocked: {
+                PinEntry(key: account.key, title: tr("Enter the current PIN for {user}", ["user": account.username]), confirmingChange: true, onUnlocked: {
                     if current.change == .newPin { flow = PinFlow(change: .newPin, confirmed: true) } else { flow = nil; apply(current.change, account) }
                 }) {
-                    PinAction(title: "Cancel", id: "cancel") { flow = nil }
+                    PinAction(title: tr("Cancel"), id: "cancel") { flow = nil }
                 }
             } else {
                 ProfilePinSetup(name: account.username, onDone: { pin in
@@ -340,12 +375,15 @@ struct ProfilePinSettingsSection: View {
                     Task {
                         do {
                             try await app.pins.set(account.key, pin: pin, askOnStart: askOnStart)
+                            flow = nil
                             #if os(tvOS)
                             WatchingShelf.clear()
+                            #else
+                            // JOIN-07: "Continue as" would let anyone with the device's passcode past the PIN.
+                            KeptSignIns.shared.forget(account.key, app: app)
                             #endif
                         }
-                        catch { self.error = "The PIN couldn't be saved on this device. Nothing changed; try again." }
-                        flow = nil
+                        catch { self.error = tr("The PIN couldn't be saved on this device. Nothing changed; try again."); flow = nil }
                     }
                 }, onCancel: { flow = nil })
             }
@@ -363,7 +401,7 @@ struct ProfilePinSettingsSection: View {
             case .askOnStart(let value): try app.pins.setAskOnStart(account.key, value)
             }
         } catch {
-            self.error = "That change couldn't be saved on this device. Nothing changed; try again."
+            self.error = tr("That change couldn't be saved on this device. Nothing changed; try again.")
         }
     }
 }

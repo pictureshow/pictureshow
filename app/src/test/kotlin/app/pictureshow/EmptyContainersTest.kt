@@ -110,7 +110,7 @@ class EmptyContainersTest {
                 }, {}, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Mark unwatched").assertDoesNotExist()
+        compose.onNodeWithText("Watched").assertDoesNotExist()
         compose.onNodeWithTag("detail:played").assertIsNotEnabled()
         compose.onNodeWithTag("detail:favorite").assertIsFocused()
     }

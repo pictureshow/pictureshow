@@ -1,0 +1,44 @@
+{
+  "name": "Native eligibility fixture",
+  "videoDecoders": [
+    {
+      "codec": "HEVC",
+      "profiles": [
+        "Main"
+      ],
+      "maxLevel": {
+        "major": 4,
+        "minor": 0
+      },
+      "maxWidth": 1920,
+      "maxHeight": 1080,
+      "maxFrameRate": 30,
+      "maxFrameRateAtMaxSize": 30,
+      "maxBitDepth": 8,
+      "hdrFormats": [],
+      "hardware": true,
+      "profileCapabilities": [
+        {
+          "profile": "Main",
+          "maxLevel": {
+            "major": 4,
+            "minor": 0
+          },
+          "maxBitDepth": 8,
+          "hdrFormats": []
+        }
+      ]
+    }
+  ],
+  "display": {
+    "maxWidth": 1920,
+    "maxHeight": 1080,
+    "maxRefreshRate": 60,
+    "hdrFormats": []
+  },
+  "audioDecoders": [],
+  "audioOutput": {
+    "pcmChannels": 2,
+    "passthrough": []
+  }
+}

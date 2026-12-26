@@ -68,11 +68,11 @@ import PictureshowCore
     var accessible: Set<String>?
     init(_ journal: Journal) { self.journal = journal }
 
-    func prepare(_ account: Account, media: String, ceiling: Int) async throws -> PlayDecision {
+    func prepare(_ account: Account, media: String, ceiling: Int, converting: Bool) async throws -> PlayDecision {
         asked += 1
         if let refuse { throw refuse }
         prepared.append(media)
-        return PlayDecision(itemID: media, url: URL(string: "https://media.example.test/Audio/\(media)/stream")!, method: .directPlay,
+        return PlayDecision(itemID: media, url: URL(string: "https://media.example.test/Audio/\(media)/stream")!, method: converting ? .transcode : .directPlay,
                             source: MediaSource(id: media, container: "flac", supportsDirectPlay: true))
     }
     func report(_ account: Account, kind: String, decision: PlayDecision, ticks: Int64, paused: Bool, failed: Bool) async {
@@ -178,6 +178,59 @@ final class MusicAppTests: XCTestCase {
         }
     }
 
+    /// A song that can't be opened ahead of its turn leaves the one that plays alone, and a lost connection keeps the queue
+    /// without asking the server again until Play.
+    func testAFailureAheadLeavesTheSongThatPlaysAndALostOneOpensAgainOnPlay() throws {
+        let engine = QueuePlayerEngine(), heard = Heard()
+        engine.events = heard
+        engine.replace(["a", "b"].map { MusicEngineItem(entry: $0, url: URL(string: "https://192.0.2.1/\($0).flac")!, flac: true) }, at: 150)
+        let song = try XCTUnwrap(engine.player.currentItem)
+        for _ in 1...2 {
+            engine.failed(engine.player.items().last, nil)
+            XCTAssertTrue(engine.player.currentItem === song)
+            XCTAssertEqual(engine.held, ["a", "b"])
+        }
+        XCTAssertEqual(heard.lines, ["at a"])
+        engine.failed(song, nil)
+        engine.failed(engine.player.currentItem, URLError(.networkConnectionLost))
+        XCTAssertEqual(heard.lines.last, "network a")
+        XCTAssertTrue(engine.player.items().isEmpty)
+        XCTAssertEqual(engine.held, ["a", "b"])
+        XCTAssertEqual(engine.seconds, 150)
+        engine.setPlaying(true)
+        XCTAssertEqual(engine.player.items().count, 2)
+        XCTAssertEqual(engine.seconds, 150)
+        // A jump made while it opens counts, also if the connection goes again.
+        engine.seek(to: 240)
+        XCTAssertEqual(engine.seconds, 240)
+        engine.stop()
+    }
+
+    func testAPausedSongKeepsItsPlaceWhenTheQueueIsEdited() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = FileMusicQueueStore(directory: folder)
+        let host = MusicHost(gateway: gateway, store: files, makeEngine: { [unowned self] in
+            let e = FakeEngine(self.journal); self.engines.append(e); return e
+        }, nowPlayingSystem: lockScreen)
+        host.admitted = { _ in true }; host.route = { "device" }; host.quality = { "original" }
+        host.bind(viewer, known: [viewer.key])
+        await playAlbum(host)
+        // During a call nothing starts by itself, whatever happens to the queue.
+        host.interruption(began: true, shouldResume: false)
+        host.move(host.upNext[1], to: 1)
+        await host.settle()
+        XCTAssertFalse(engines[0].isPlaying)
+        host.play()
+        await host.settle()
+        XCTAssertTrue(engines[0].isPlaying)
+        engines[0].seconds = 150
+        host.pause()
+        await host.settle()
+        host.move(host.upNext[1], to: 1)
+        await host.settle()
+        XCTAssertEqual(files.load(viewer.key)?.position?.ticks, 1_500_000_000)
+    }
 
     func testPlaySavesTheQueueBeforeTheOutputAndHoldsTheSharedWindow() async {
         let host = host()
@@ -332,14 +385,59 @@ final class MusicAppTests: XCTestCase {
         XCTAssertTrue(host.hasQueue)
     }
 
-    func testAnUnplayableTrackIsSkippedAndReportedFailed() async {
+    func testASongThatDoesntOpenIsConvertedOnceThenSkippedAndReportedFailed() async {
         let host = host()
         host.bind(viewer, known: [viewer.key])
         await playAlbum(host)
+        engines[0].seconds = 42
+        engines[0].fail(.media)
+        await host.settle()
+        for _ in 0..<50 where gateway.prepared.filter({ $0 == "song1" }).count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
+        await host.settle()
+        XCTAssertEqual(host.currentCard?.id, "song1", "The server's converted copy gets a try before the song is given up")
+        XCTAssertEqual(engines[0].seconds, 42)
         engines[0].fail(.media)
         await host.settle()
         XCTAssertEqual(host.currentCard?.id, "song2")
-        XCTAssertEqual(gateway.reports.first { $0.kind == "stopped" && $0.media == "song1" }?.failed, true)
+        let told = gateway.reports.filter { $0.media == "song1" && $0.kind != "progress" }
+        XCTAssertEqual(told.map(\.kind), ["start", "stopped"], "one play, though it was opened twice")
+        XCTAssertEqual(told.last?.failed, true)
+    }
+
+    /// The server can't be asked for the converted copy: Play tries the same song again from its place, and Stop keeps that place.
+    func testASongWaitingToBeConvertedKeepsItsTurnAndItsPlace() async {
+        let host = host()
+        host.bind(viewer, known: [viewer.key])
+        await playAlbum(host)
+        engines[0].seconds = 42
+        gateway.refuse = ClientError.network
+        engines[0].fail(.media)
+        for _ in 0..<50 where !host.paused { try? await Task.sleep(for: .milliseconds(20)); await host.settle() }
+        XCTAssertTrue(host.paused)
+        XCTAssertEqual(host.currentCard?.id, "song1")
+        host.stop()
+        await host.settle()
+        XCTAssertEqual(host.positionTicks, 420_000_000)
+        gateway.refuse = nil
+        host.play()
+        await host.settle()
+        for _ in 0..<50 where engines.last?.items.isEmpty != false { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(host.currentCard?.id, "song1")
+        XCTAssertEqual(engines.last?.seconds, 42)
+    }
+
+    /// A song the player can't open doesn't let the next one sound in its place, and Play doesn't open it the same way again.
+    func testASongThatDoesntOpenHoldsTheOutput() throws {
+        let engine = QueuePlayerEngine(), heard = Heard()
+        engine.events = heard
+        engine.replace(["a", "b"].map { MusicEngineItem(entry: $0, url: URL(string: "https://192.0.2.1/\($0).ape")!) }, at: 150)
+        engine.failed(try XCTUnwrap(engine.player.currentItem), nil)
+        XCTAssertEqual(heard.lines, ["at a", "media a"])
+        engine.setPlaying(true)
+        XCTAssertTrue(engine.player.items().isEmpty)
+        XCTAssertEqual(engine.held, ["a", "b"])
+        XCTAssertEqual(engine.seconds, 150)
+        engine.stop()
     }
 
     func testAddingToAnEmptyQueueDoesntStartSound() async {
@@ -353,10 +451,20 @@ final class MusicAppTests: XCTestCase {
         XCTAssertEqual(host.message, "Added 2 tracks to the queue.")
     }
 
-    func testPlayingAnotherAlbumAsksBeforeReplacingTheQueue() async {
+    /// An album gives way at once; what was put in the queue by hand and hasn't been heard is asked about.
+    func testPlayingAnotherAlbumAsksOnlyAboutWhatWasAddedByHand() async {
         let host = host()
         host.bind(viewer, known: [viewer.key])
         await playAlbum(host)
+        host.request(MusicPlay(owner: viewer.key, tracks: [MusicCard(id: "first", title: "First")], start: nil, context: "MusicAlbum:a3", contextName: "First album"))
+        await host.settle()
+        XCTAssertNil(host.prompt)
+        XCTAssertEqual(host.currentCard?.id, "first")
+        host.append(owner: viewer.key, ["x", "y", "z"].map { MusicCard(id: $0, title: $0) })
+        host.request(MusicPlay(owner: viewer.key, tracks: [MusicCard(id: "first", title: "First")], start: nil, context: "MusicAlbum:a3", contextName: "First album"))
+        await host.settle()
+        XCTAssertNotNil(host.prompt, "the same album from its start drops them just as well")
+        host.dismissPrompt()
         host.request(MusicPlay(owner: viewer.key, tracks: [MusicCard(id: "other", title: "Other")], start: nil, context: "MusicAlbum:a2", contextName: "Other album"))
         await host.settle()
         XCTAssertNotNil(host.prompt)
@@ -411,10 +519,8 @@ final class MusicAppTests: XCTestCase {
         XCTAssertNil(try item(#"{"Id":"m","Name":"Movie","Type":"Movie"}"#).musicRoute)
     }
 
-    /// MUS-01: search shows music after every video group, and each music result opens a music screen.
-    func testSearchAddsMusicGroupsAfterTheVideoGroups() throws {
-        XCTAssertEqual(SearchKind.allCases, [.movies, .shows, .episodes, .people, .collections, .albums, .artists, .songs, .playlists])
-        XCTAssertEqual(SearchKind.allCases.filter(\.isMusic).map(\.title), ["Albums", "Artists", "Songs", "Playlists"])
+    /// MUS-01: each music result opens a music screen.
+    func testMusicResultsOpenMusicScreens() throws {
         func item(_ json: String) throws -> MediaItem { try JSONDecoder().decode(MediaItem.self, from: Data(json.utf8)) }
         XCTAssertEqual(try item(#"{"Id":"r","Name":"Ensemble","Type":"MusicArtist"}"#).musicRoute?.kind, "MusicArtist")
         XCTAssertEqual(try item(#"{"Id":"s","Name":"Signal","Type":"Audio"}"#).musicRoute?.kind, "Audio")

@@ -7,7 +7,16 @@ public struct MusicOutput: Equatable, Sendable {
     public var lossless: Bool
     public var converted: Bool
     public var reason: String?
+    /// `label` without the word lossless, for a screen that shows `lossless` its own way.
+    public var name: String
     public var json: [String: Any] { ["label": label, "lossless": lossless, "converted": converted, "reason": reason as Any? ?? NSNull()] }
+    public init(label: String, lossless: Bool, converted: Bool, reason: String? = nil, name: String? = nil) {
+        self.label = label
+        self.lossless = lossless
+        self.converted = converted
+        self.reason = reason
+        self.name = name ?? label
+    }
 }
 public enum MusicQuality {
     public static let choices = ["auto", "original", "256", "128"]
@@ -19,6 +28,7 @@ public enum MusicQuality {
         return Set(["flac", "alac", "ape", "wavpack", "tak", "truehd", "mlp"]).contains(codec) || codec.hasPrefix("pcm_")
     }
     /// Reference container contract for shared parity; Apple runtime must supply a measured demuxer/decoder contract.
+    // Not shown: for the server.
     public static func referenceDeviceProfile(decoders: Set<String>, ceiling: Int, name: String = "Pictureshow music") -> [String: Any] {
         let containers: [(String, Set<String>)] = [
             ("flac", ["FLAC"]), ("mp3", ["MP3"]), ("aac", ["AAC"]),
@@ -40,25 +50,57 @@ public enum MusicQuality {
         let codec = (rawCodec?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? rawCodec : container)?.uppercased() ?? ""
         let converted = method == "Transcode", sourceLossless = isLossless(codec: rawCodec)
         let lossless = !converted && sourceLossless && !["bluetooth", "cast", "remote"].contains(route)
+        // For translators: stands where a format's name would (FLAC, AAC) when nobody knows it.
+        let format = codec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? tr("Original file") : codec
         let label: String
-        if converted { label = "Converted to AAC, up to \(min(ceiling, 256_000) / 1000) kbps (lossy)" }
+        if converted { label = tr("Converted to AAC, up to {n} kbps (lossy)", ["n": min(ceiling, 256_000) / 1000]) }
+        else if lossless { label = tr("{format} (lossless)", ["format": format]) }
+        else if sourceLossless && route == "bluetooth" { label = tr("{format} sent over Bluetooth (lossy)", ["format": format]) }
+        else if sourceLossless { label = tr("{format} sent to another device", ["format": format]) }
         else {
-            let name = codec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Original file" : codec
-            if lossless { label = name + " (lossless)" }
-            else if sourceLossless { label = name + (route == "bluetooth" ? " sent over Bluetooth (lossy)" : " sent to another device") }
-            else { label = name + " (original)" }
+            // For translators: {format} is the file as it is, not converted: "AAC (original)".
+            label = tr("{format} (original)", ["format": format])
         }
         var reason: String?
         if converted {
-            if reasons.contains(where: { $0.contains("Bitrate") }) { reason = "It's above the Music quality you picked. Change Music quality in Settings to hear the original." }
-            else {
-                let name = codec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "this file" : codec
-                let shape = [("AudioChannelsNotSupported", "channel count", "a stereo copy"), ("AudioSampleRateNotSupported", "sample rate", "a 48 kHz copy"), ("AudioBitDepthNotSupported", "bit depth", "a 16-bit copy")].first { reasons.contains($0.0) }
-                let why = shape.map { "This device can't play \(name) at its \($0.1)" } ?? "This device can't decode \(name)"
-                let copy = shape?.2 ?? (sourceLossless && rawCodec?.lowercased() != "flac" ? "a FLAC copy" : "an AAC copy")
-                reason = "\(why), so the server converts it. It still plays, and \(copy) on the server plays directly."
+            if reasons.contains(where: { $0.contains("Bitrate") }) {
+                reason = tr("It's above the Music quality you picked. Change Music quality in Settings to hear the original.")
+            } else {
+                // For translators: stands where a format's name would: "This device can't decode this file".
+                let name = codec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? tr("this file") : codec
+                if reasons.contains("AudioChannelsNotSupported") {
+                    reason = tr(
+                        "This device can't play {format} at its channel count, so the server converts it. "
+                            + "It still plays, and a stereo copy on the server plays directly.",
+                        ["format": name]
+                    )
+                } else if reasons.contains("AudioSampleRateNotSupported") {
+                    reason = tr(
+                        "This device can't play {format} at its sample rate, so the server converts it. "
+                            + "It still plays, and a 48 kHz copy on the server plays directly.",
+                        ["format": name]
+                    )
+                } else if reasons.contains("AudioBitDepthNotSupported") {
+                    reason = tr(
+                        "This device can't play {format} at its bit depth, so the server converts it. "
+                            + "It still plays, and a 16-bit copy on the server plays directly.",
+                        ["format": name]
+                    )
+                } else if sourceLossless && rawCodec?.lowercased() != "flac" {
+                    reason = tr(
+                        "This device can't decode {format}, so the server converts it. "
+                            + "It still plays, and a FLAC copy on the server plays directly.",
+                        ["format": name]
+                    )
+                } else {
+                    reason = tr(
+                        "This device can't decode {format}, so the server converts it. "
+                            + "It still plays, and an AAC copy on the server plays directly.",
+                        ["format": name]
+                    )
+                }
             }
         }
-        return MusicOutput(label: label, lossless: lossless, converted: converted, reason: reason)
+        return MusicOutput(label: label, lossless: lossless, converted: converted, reason: reason, name: lossless ? format : label)
     }
 }

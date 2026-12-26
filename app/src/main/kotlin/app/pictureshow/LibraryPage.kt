@@ -9,11 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,6 +33,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -40,10 +42,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -51,13 +56,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.pictureshow.core.Account
 import app.pictureshow.core.BrowseQuery
 import app.pictureshow.core.ClientResult
 import app.pictureshow.core.HomeRow
+import app.pictureshow.core.ImageRef
 import app.pictureshow.core.LibraryFilters
 import app.pictureshow.core.LibraryTab
 import app.pictureshow.core.MediaItem
@@ -71,7 +76,12 @@ import app.pictureshow.core.imageRefUrl
 import app.pictureshow.core.libraryTabs
 import app.pictureshow.core.topCastFromHistory
 import app.pictureshow.core.topGenresFromHistory
+import app.pictureshow.core.tr
 import app.pictureshow.core.unwatchedGenrePicks
+import app.pictureshow.tv.Button
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.TvLook
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -619,7 +629,14 @@ internal fun TabbedLibrary(
     var filtering by remember { mutableStateOf(false) }
     if (filtering && active != null) LibraryFilterEditor(shown, catalogService, active::filter, active::count) { filtering = false }
 
+    val tabsHeight = libraryTabsHeight()
+    var controlsWidth by remember { mutableIntStateOf(0) }
+    var place by remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize().background(CatalogBackground)) {
+        // One row of titles leaves most of the page empty: a picture of theirs, dimmed, fills it.
+        if (tabs.isNotEmpty() && active != null && shown.total <= FEW_TITLES) {
+            shown.items.firstNotNullOfOrNull(::heroBackdrop)?.let { DimmedPicture(it, titlesState.account) }
+        }
         if (tab == LibraryTab.RECOMMENDED && recommended != null) {
             val recState by recommended.state.collectAsStateWithLifecycle()
             RecommendedLibraryContent(
@@ -629,51 +646,66 @@ internal fun TabbedLibrary(
                 tabBarHasFocus = tabBarHasFocus,
                 onUpToTabs = { tabFocus[tab]?.requestFocus() },
                 onOpen = { item -> onOpen(item, titlesState) },
-                onRetry = recommended::retry
+                onRetry = recommended::retry,
+                topReserve = tabsHeight + 8.dp
             )
         } else {
             val canShuffle = tab == LibraryTab.LIBRARY &&
                 onShufflePlay != null &&
                 collectionPlayScope(library.type, library.collectionType) != null
             val tabHeaderTitle = when (tab) {
-                LibraryTab.COLLECTIONS -> "Collections"
-                LibraryTab.GENRES -> "Genres"
+                LibraryTab.COLLECTIONS -> tr("Collections")
+                LibraryTab.GENRES -> tr("Genres")
                 else -> library.name
             }
-            Box(Modifier.fillMaxSize().padding(top = if (tabs.isNotEmpty()) LibraryTabBarReserve else 0.dp)) {
-                CatalogGrid(
-                    shown,
-                    { opened -> if (tab == LibraryTab.GENRES) onOpenGenre(opened) else onOpen(opened, shown) },
-                    { index -> active?.nearEnd(index) },
-                    { sortBy, descending -> active?.sort(sortBy, descending) },
-                    { if (active != null) active.retry() else genres.retry() },
-                    showSort = active != null,
-                    stripTitle = tabHeaderTitle,
-                    headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
-                    onFilters = active?.let { { filtering = true } },
-                    onDisplay = active?.let { it::display },
-                    onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
-                    onJump = active?.let { it::jump },
-                    onJumpDone = { active?.jumpDone() },
-                    contentKey = tab,
-                    wideCards = tab == LibraryTab.GENRES,
-                    onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay) }) else null,
-                    suppressInitialFocus = tabBarHasFocus,
-                    headerTitle = tabHeaderTitle,
-                    artworkUrls = if (tab == LibraryTab.GENRES) genreArtwork else emptyMap(),
-                    topPadding = if (tabs.isNotEmpty()) 8.dp else 32.dp,
-                    cardRequests = cardRequests
-                )
-            }
+            CatalogGrid(
+                shown,
+                { opened -> if (tab == LibraryTab.GENRES) onOpenGenre(opened) else onOpen(opened, shown) },
+                { index -> active?.nearEnd(index) },
+                { sortBy, descending -> active?.sort(sortBy, descending) },
+                { if (active != null) active.retry() else genres.retry() },
+                showSort = active != null,
+                stripTitle = tabHeaderTitle,
+                headFocus = tabFocus.getValue(tab).takeIf { tabs.isNotEmpty() },
+                onFilters = active?.let { { filtering = true } },
+                onDisplay = active?.let { it::display },
+                onClearFilters = active?.let { { it.filter(LibraryFilters()) } },
+                onJump = active?.let { it::jump },
+                onJumpDone = { active?.jumpDone() },
+                contentKey = tab,
+                wideCards = tab == LibraryTab.GENRES,
+                onShuffle = if (canShuffle) ({ titles.shufflePlay(onShufflePlay) }) else null,
+                suppressInitialFocus = tabBarHasFocus,
+                headerTitle = tabHeaderTitle,
+                artworkUrls = if (tab == LibraryTab.GENRES) genreArtwork else emptyMap(),
+                underTabs = tabsHeight.takeIf { tabs.isNotEmpty() },
+                onControlsWidth = { controlsWidth = it },
+                onPosition = { place = it },
+                cardRequests = cardRequests
+            )
         }
         // Keep the shared tab bar permanently composed at the top so moving between Recommended and grid tabs never
         // drops focus out of the bar.
         if (tabs.isNotEmpty()) {
+            LibraryName(
+                library.name,
+                {
+                    when {
+                        active == null && tab != LibraryTab.GENRES -> null
+                        shown.loading && shown.items.isEmpty() -> null
+                        else -> place ?: itemCountLabel(shown.total, shown.parent, kind = tab)
+                    }
+                },
+                Modifier.align(Alignment.TopStart)
+            )
+            // The controls of the tab share the line; what they leave is the tabs', faded where there are more.
+            val controls = with(LocalDensity.current) { controlsWidth.toDp() }.takeIf { active != null } ?: 0.dp
             Box(
                 Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .padding(start = 42.dp, end = 160.dp, top = 16.dp)
+                    .height(tabsHeight - LibraryTabsGap)
+                    .padding(end = TvLook.margin + controls)
                     .onFocusChanged { tabBarHasFocus = it.hasFocus }
                     .onPreviewKeyEvent {
                         // Down is for the titles; Sort and the rest are one Up from their first row.
@@ -682,7 +714,8 @@ internal fun TabbedLibrary(
                         }
                         if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) cardRequests++
                         true
-                    }
+                    },
+                contentAlignment = Alignment.BottomStart
             ) {
                 TvTabBar(
                     tabs = tabItems,
@@ -690,15 +723,74 @@ internal fun TabbedLibrary(
                     onSelect = ::selectTab,
                     focus = tabFocus,
                     selectOnFocus = true,
-                    rowTag = "grid:tabs"
+                    rowTag = "grid:tabs",
+                    verticalPadding = 0.dp,
+                    horizontalPadding = TvLook.margin - TabPadding,
+                    fadeEdges = true
                 )
             }
         }
-        BrowseClockOverlay(scrim = tab == LibraryTab.RECOMMENDED)
+        BrowseClockOverlay()
     }
 }
 
-private val LibraryTabBarReserve = 64.dp
+/** As many as stand in one row: under them a library's page is empty. */
+private const val FEW_TITLES = 6
+
+/** From the page's top to the first title's room: the library's name, its tabs, and the gap under them. */
+@Composable
+private fun libraryTabsHeight(): Dp {
+    val density = LocalDensity.current
+    val name = with(density) { TvPageName.lineHeight.toDp() }
+    return TvLook.marginTop + name + TvLook.tabHeight * density.fontScale.coerceAtLeast(1f) + 12.dp + LibraryTabsGap
+}
+
+/**
+ * BROWSE-08: the library's own name, with how many titles it holds, or where among them the viewer is (BROWSE-07). [count]
+ * is read here alone, so a step through the titles composes this line and not the page.
+ */
+@Composable
+private fun LibraryName(name: String, count: () -> String?, modifier: Modifier) {
+    val said = count()
+    Row(
+        modifier.padding(start = TvLook.margin, end = 200.dp, top = TvLook.marginTop),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            name,
+            style = TvPageName,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.alignByBaseline().weight(1f, fill = false).semantics { heading() }
+        )
+        if (said != null) {
+            Text(
+                said,
+                color = DarkLook.second,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.alignByBaseline().testTag("grid:count")
+            )
+        }
+    }
+}
+
+/** A picture behind a page that is about something else: enough of it to not be an empty page, never enough to read over. */
+@Composable
+private fun DimmedPicture(ref: ImageRef, account: Account) {
+    if (!appearance().backdrops) return
+    AsyncImage(
+        model = heroImageRequest(heroArtUrl(account, ref)),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        alignment = BackdropAlignment,
+        modifier = Modifier.fillMaxSize().drawWithContent {
+            drawContent()
+            drawRect(CatalogBackground.copy(alpha = .8f))
+        }
+    )
+}
 
 /**
  * The card a shelf page focuses coming back from a detail page, as "rowKey/itemId": the saved card [key] while it is
@@ -745,7 +837,8 @@ internal fun RecommendedLibraryContent(
     tabBarHasFocus: Boolean,
     onUpToTabs: () -> Unit,
     onOpen: (MediaItem) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    topReserve: Dp = libraryTabsHeight()
 ) {
     // HOME-29: the hero changes as one unit — the title and the backdrop read the same switch.
     val hero = rememberHeroSwitchState()
@@ -834,18 +927,25 @@ internal fun RecommendedLibraryContent(
                 heroShown,
                 account,
                 CatalogBackground,
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.74f).fillMaxHeight(0.8f),
+                Modifier.fillMaxSize(),
                 settleMillis = 0,
                 readyMillis = HERO_SWITCH_READY_MILLIS,
                 fadeMillis = HERO_SWITCH_FADE_MILLIS,
                 switch = hero
             )
         }
-        Column(Modifier.fillMaxSize().padding(top = LibraryTabBarReserve)) {
+        Column(Modifier.fillMaxSize().padding(top = topReserve)) {
             Box(
+                // The library's name stands over the tabs. Room for the first title is kept only while one can still come.
                 Modifier
                     .fillMaxWidth()
-                    .height(if (compactHero) 96.dp else 156.dp)
+                    .height(
+                        when {
+                            heroShown == null && !state.loading -> 0.dp
+                            compactHero -> 96.dp
+                            else -> 156.dp
+                        }
+                    )
                     .padding(start = 48.dp, end = 48.dp, top = 6.dp)
                     .clipToBounds(),
                 contentAlignment = Alignment.TopStart
@@ -863,29 +963,23 @@ internal fun RecommendedLibraryContent(
                         showFacts = homeHeroShowsFacts(heroShown, System.currentTimeMillis()),
                         logoReady = heroLogo(heroShown)?.let { hero.image(it) } != null,
                         switch = hero,
-                        modifier = Modifier.fillMaxWidth(.56f)
-                    )
-                } else {
-                    Text(
-                        library.name,
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier.semantics { heading() }
+                        modifier = Modifier.width(TvLook.textWidth)
                     )
                 }
             }
             when {
                 state.loading && state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 20.dp)) {
-                    Text("Loading…", color = CatalogMuted)
+                    ArrivingShapes(Arriving.Shelves, "Loading…", tv = true)
                 }
                 state.error != null && state.rows.isEmpty() -> Column(
                     Modifier.padding(horizontal = 48.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(state.error, color = androidx.compose.ui.graphics.Color(0xFFFFCCB8))
+                    Text(state.error, color = DarkLook.error)
                     Button(onClick = onRetry) { Text("Retry") }
                 }
                 state.rows.isEmpty() -> Box(Modifier.padding(horizontal = 48.dp, vertical = 20.dp)) {
-                    Text("Nothing recommended in ${library.name} yet.", color = CatalogMuted)
+                    EmptyPage(tvIcon(emptyGridIcon(library)), "Nothing recommended in ${library.name} yet.", tv = true)
                 }
                 else -> ShelfPivot(list) {
                     LazyColumn(
@@ -998,7 +1092,7 @@ private fun LibraryGrid(
             onShuffle = if (canShuffle) ({ vm.shufflePlay(onShufflePlay) }) else null,
             clockOffset = true
         )
-        BrowseClockOverlay(scrim = false)
+        BrowseClockOverlay()
     }
 }
 

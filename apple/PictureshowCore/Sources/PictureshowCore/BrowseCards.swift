@@ -71,6 +71,16 @@ extension Catalog {
     }
 }
 
+extension JellyfinClient {
+    /// The pictures a playlist's card is made of, from the entries this viewer can see.
+    public func playlistArt(account: Account, playlist: String) async throws -> [HeroImage] {
+        let asked = Catalog.playlistCollageRequest(playlist)
+        let data = try await request(account: account, path: asked.path, query: asked.parameters.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        struct Page: Decodable { let items: [MediaItem]; enum CodingKeys: String, CodingKey { case items = "Items" } }
+        return Catalog.playlistCollage(try JSONDecoder().decode(Page.self, from: data).items)
+    }
+}
+
 extension MediaItem {
     public var needsPlaylistCollage: Bool { type == "Playlist" && withholdsContainerArt }
 }

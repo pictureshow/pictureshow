@@ -25,7 +25,7 @@ import UIKit
             for title in titles.prefix(10) {
                 guard !Task.isCancelled else { return }
                 guard let url = client.artworkURL(account: account, item: title, kind: .wide, width: 800),
-                      let data = try? await client.imageData(account: account, url: url),
+                      let data = try? await client.imageData(account: account, url: url), PictureData.whole(data),
                       let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.86) else { continue }
                 guard !Task.isCancelled else { return }
                 let token = UUID()
@@ -34,7 +34,7 @@ import UIKit
                 entries.append(.init(token: token, itemID: title.id, title: title.seriesName ?? title.name, progress: title.progress))
             }
             guard !Task.isCancelled, app.account == account, !app.pins.hasPin(account.key) else { return }
-            let cache = ShelfCache(expires: Date().addingTimeInterval(86400), entries: entries)
+            let cache = ShelfCache(expires: Date().addingTimeInterval(86400), entries: entries, heading: tr("Continue watching"))
             do {
                 try JSONEncoder().encode(cache).write(to: directory.appendingPathComponent("index.json"), options: .atomic)
                 let keep = Set(entries.map { $0.token.uuidString + ".jpg" })

@@ -19,6 +19,7 @@ import app.pictureshow.core.offline.collectionProgress
 import app.pictureshow.core.offline.committedBytes
 import app.pictureshow.core.offline.offlinePresets
 import app.pictureshow.core.offline.offlineSelect
+import app.pictureshow.core.tr
 import kotlin.math.roundToInt
 
 /**
@@ -80,13 +81,15 @@ internal const val OFFLINE_CARD_OUT = "On the SD card. Put it back to play this.
 private fun offlineCardOut(job: OfflineJob) =
     if (job.phase == OfflinePhase.ready) OFFLINE_CARD_OUT else "Going to the SD card. Put it back to finish this."
 
-internal const val OFFLINE_RECOVERABLE_TEXT =
-    "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
-        "If a newer version saved them, update the app."
+internal val offlineRecoverableText
+    get() = tr(
+        "Your downloads couldn't be read, so they can't be changed. Nothing was deleted. Restarting Pictureshow may bring them back. " +
+            "If a newer version saved them, update the app."
+    )
 
 /** Why a download that was asked for isn't there: its list can't be read, or its place couldn't be written. */
 internal fun offlineNotStartedText(library: OfflineLibrary?): String = if (library?.recoverable == true) {
-    OFFLINE_RECOVERABLE_TEXT
+    offlineRecoverableText
 } else {
     "The download didn't start, because this device couldn't save where to keep it. Free up some space and try again."
 }
@@ -199,10 +202,10 @@ internal fun offlineNotDownloadedSummary(tracks: List<OfflineTrack>): String? {
 internal fun offlineBytes(bytes: Long): String {
     val kib = 1024.0
     return when {
-        bytes >= kib * kib * kib -> java.text.DecimalFormat("0.#").format(bytes / (kib * kib * kib)) + " GB"
-        bytes >= kib * kib -> "${(bytes / (kib * kib)).roundToInt()} MB"
-        bytes >= kib -> "${(bytes / kib).roundToInt()} KB"
-        else -> "$bytes bytes"
+        bytes >= kib * kib * kib -> tr("{size} GB", "size" to java.text.DecimalFormat("0.#").format(bytes / (kib * kib * kib)))
+        bytes >= kib * kib -> tr("{size} MB", "size" to (bytes / (kib * kib)).roundToInt())
+        bytes >= kib -> tr("{size} KB", "size" to (bytes / kib).roundToInt())
+        else -> tr("{size} bytes", "size" to bytes)
     }
 }
 

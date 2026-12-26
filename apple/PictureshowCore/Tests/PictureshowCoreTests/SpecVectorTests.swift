@@ -219,8 +219,8 @@ final class SpecVectorTests:XCTestCase {
                     do {
                         let result = try await run(suite, vector["operation"] as? String ?? "case", vector, document)
                         let actual = try json(result)
-                        // The rate suite asserts invariants after each callback, without an expected object.
-                        if suite == "sync-rate-presentation" {
+                        // These assert after each step, without an expected object.
+                        if ["sync-rate-presentation", "who-answers"].contains(suite) {
                             guard result is NSNull else { throw ClientError.invalidResponse }
                         } else if vector["profile"] as? String == "joined-setting-scope" {
                             let fields = try XCTUnwrap(result as? [String: Any])
@@ -447,7 +447,7 @@ final class SpecVectorTests:XCTestCase {
             let method=try required(String.self,i,"method")
             guard PlayMethod(rawValue:method) != nil else { throw NSError(domain:"Unknown play method \(method)",code:1) }
             let notice = ConversionNotice.of(method:method,url:try required(String.self,i,"url"),source:try i["source"].map { try decode(MediaSource.self,$0) } ?? MediaSource(id:nil),reasons:try required([String].self,i,"reasons"),subtitleIndex:try defaulted(Int.self,i,"subtitleIndex",-1),device:try required(String.self,i,"device"))
-            return notice.map { "\($0.title)\n\($0.reason)\n\($0.fix)" } ?? "none"
+            return notice.map { [$0.title, $0.reason, $0.fix].filter { !$0.isEmpty }.joined(separator: "\n") } ?? "none"
         case "reason":return PlaybackInformation.reason(try required(String.self,i,"reason"),qualityMbps:try defaulted(Int?.self,i,"qualityMbps",nil))
         case "method":return PlaybackInformation.method(try required(String.self,i,"method"),url:try required(String.self,i,"url"))
         case "subtitle":return PlaybackInformation.subtitle(source:try decode(MediaSource.self,i["source"]!),selectedIndex:try required(Int.self,i,"index"))
@@ -463,6 +463,10 @@ final class SpecVectorTests:XCTestCase {
         case "caption-index":return Captions.index(source:try decode(MediaSource.self,i["source"]!),preferredLanguage:text(i,"preferredLanguage")) as Any? ?? NSNull()
         case "active-segment":let modes=Dictionary(uniqueKeysWithValues:(i["modes"] as! [String:String]).compactMap{k,v in SegmentType(rawValue:k).flatMap{t in SegmentMode(rawValue:v).map{(t,$0)}}});return PlaybackExtras.activeSegment(try decode([MediaSegment].self,i["segments"]!),positionMs:integer(i,"positionMs"),modes:modes)?.id as Any? ?? NSNull()
         case "next-advance":return PlaybackExtras.nextAdvanceCompletes(positionMs:integer(i,"positionMs"),triggerMs:(i["triggerMs"] as? NSNumber)?.int64Value,ended:try required(Bool.self,i,"ended"))
+        case "next-card":
+            let segments=try decode([MediaSegment].self,i["segments"]!),early=(i["earlyNext"] as? Bool) ?? true
+            let card=PlaybackExtras.nextCard(positionMs:integer(i,"positionMs"),durationMs:integer(i,"durationMs"),segments:segments,earlyNext:early,putAway:(i["putAway"] as? Bool) ?? false)
+            return ["card":card.rawValue,"completes":PlaybackExtras.nextCompletes(positionMs:integer(i,"positionMs"),durationMs:integer(i,"durationMs"),segments:segments,earlyNext:early)] as [String:Any]
         case "next-trigger":return PlaybackExtras.nextTrigger(durationMs:integer(i,"durationMs"),segments:try decode([MediaSegment].self,i["segments"]!),earlyNext:(i["earlyNext"] as? Bool) ?? true) as Any? ?? NSNull()
         case "stop-rule":
             let stop = DetailReturn.reportedStop(positionTicks: integer(i, "positionTicks"), runtimeTicks: (i["runtimeTicks"] as? NSNumber)?.int64Value, naturalEnd: try required(Bool.self, i, "naturalEnd"), video: (i["video"] as? Bool) ?? true)
@@ -479,6 +483,9 @@ final class SpecVectorTests:XCTestCase {
         case "next-adjacency":let current=try decode(MediaItem.self,i["item"]!);let nextClient=mockClient(["responses":[["status":200,"body":["Items":i["items"]!]]]],identity:identity);let next=try await nextClient.nextEpisode(account:account,item:current);if current.type == "Episode",let series=current.seriesId,!series.isEmpty {XCTAssertEqual(VectorProtocol.requests.count,1);XCTAssertEqual(VectorProtocol.requests.first?["path"] as? String,"/jellyfin/Shows/\(ServerURLs.encode(series))/Episodes");XCTAssertEqual(VectorProtocol.requests.first?["query"] as? [String:[String]],["userId":[account.userId],"adjacentTo":[current.id],"isMissing":["false"],"enableUserData":["true"],"fields":["Overview"]])}else{XCTAssertTrue(VectorProtocol.requests.isEmpty)};return next?.id as Any? ?? NSNull()
         case "user-configuration":var c=UserConfiguration(fields:try decode([String:JSONValue].self,i["fields"]!));if let change=i["change"] as? [String:Any]{c=try c.withPreference(text(change,"name"),value:text(change,"value"))};let fields=try JSONSerialization.jsonObject(with:JSONEncoder().encode(c.fields));return ["audioLanguage":c.audioLanguage,"subtitleLanguage":c.subtitleLanguage,"subtitleMode":c.subtitleMode,"fields":fields]
         case "address":do{return ["urls":try ServerURLs.candidates(text(i,"value")).map(\.absoluteString)]}catch{return ["error":"IllegalArgumentException"]}
+        case "asksFirst":return ServerURLs.asksFirst(text(i,"value"),url:URL(string:text(i,"url"))!)
+        case "suggestedAddress":return ServerURLs.suggested(text(i,"value"))
+        case "movedToHttps":return ServerURLs.movedToHTTPS(URL(string:text(i,"url"))!,path:"System/Info/Public",location:text(i,"location"))?.absoluteString ?? NSNull()
         case "authorization":return AuthorizationHeader.build(deviceID:text(i,"deviceId",text(identity,"deviceId","install")),deviceName:text(i,"deviceName",text(identity,"deviceName","Fixture TV")),version:text(i,"version",text(identity,"version","0.1.0")),token:i["token"] as? String)
         case "sameOrigin":return URL(string:text(i,"url")).map{ServerURLs.isSameOrigin(server.url,$0)} ?? false
         case "resolve":return try ServerURLs.resolve(server:server,reference:text(i,"url")).absoluteString
@@ -551,7 +558,9 @@ final class SpecVectorTests:XCTestCase {
         case "catalog.screensaverItems":_ = try await client.screensaverItems(account:account)
         case "catalog.parentalRatings":_ = try await client.parentalRatings(account:account)
         case "catalog.photos":_ = try await client.photos(account:account,parentID:text(i,"parentId"),sortBy:text(i,"sortBy"),descending:bool(i,"descending"))
-        case "catalog.played":_ = try await client.played(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
+        case "catalog.played":
+            let at = try (i["at"] as? String).map { try XCTUnwrap(ISO8601DateFormatter().date(from: $0)) }
+            _ = try await client.played(account: account, itemID: text(i, "itemId"), value: bool(i, "value"), at: at)
         case "catalog.favorite":_ = try await client.favorite(account:account,itemID:text(i,"itemId"),value:bool(i,"value"))
         case "search":let map:[String:SearchKind]=["MOVIES":.movies,"SHOWS":.shows,"EPISODES":.episodes,"COLLECTIONS":.collections,"PEOPLE":.people,"ALBUMS":.albums,"ARTISTS":.artists,"SONGS":.songs,"PLAYLISTS":.playlists];_ = try await client.search(account:account,query:text(i,"query"),kind:map[text(i,"kind")]!)
         case "personItems":_ = try await client.personItems(account:account,personID:text(i,"personId"),startIndex:Int(integer(i,"startIndex")),limit:Int(integer(i,"limit")))

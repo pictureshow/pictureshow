@@ -48,6 +48,7 @@ enum PlayChoiceStore {
     /// file's first version, the server's tracks, then what this viewer last chose for the series.
     func load(app: AppModel, item: MediaItem) async {
         if item.id != self.item?.id { current = nil; usual = nil; version = nil }
+        // Not shown: Jellyfin item types.
         guard let account = app.account, let client = app.client, ["Movie", "Episode", "Video"].contains(item.type), !item.isMissing,
               app.downloads.local(account, itemID: item.id) == nil else { current = nil; usual = nil; return }
         let listed = PlayChoices.choosable(item.mediaSources)
@@ -82,14 +83,21 @@ enum PlayChoiceStore {
         if current?.source == id { version = data }
     }
 
-    var line: String? { current.flatMap { PlayChoices.line($0, sources, languageName: PlaybackTrackLabels.language).nilIfBlank } }
+    /// The version when there is more than one, then the sound and the subtitles by name: "English · E-AC-3 7.1 · English · SRT" in parts.
+    var parts: [String] {
+        guard let current, let source = sources.first(where: { $0.id == current.source }) else { return [] }
+        let facts = DetailMediaFacts(source: source, audio: current.audio ?? -1, subtitle: current.subtitle ?? -1)
+        return [sources.count > 1 ? PlayChoices.versionName(source, sources) : nil, facts.audio?.label,
+                facts.subtitle.map { $0.off ? tr("Subtitles off") : $0.label }].compactMap { $0 }
+    }
+    var line: String? { commas(parts).nilIfBlank }
 
     var groups: [Group] {
         guard let current, let source = sources.first(where: { $0.id == current.source }) else { return [] }
         var groups: [Group] = []
         if sources.count > 1 {
-            groups.append(Group(id: "version", title: "Version", rows: sources.enumerated().map { index, source in
-                let name = PlayChoices.versionName(source, sources) ?? "Version \(index + 1)"
+            groups.append(Group(id: "version", title: tr("Version"), rows: sources.enumerated().map { index, source in
+                let name = PlayChoices.versionName(source, sources) ?? tr("Version {n}", ["n": counted(index + 1)])
                 let badges = DetailMediaFacts(source: source, preferredLanguage: Self.language).badges.filter { $0 != name }
                 return (source.id ?? "", ([name] + badges).joined(separator: " · "))
             }, selected: current.source))
@@ -98,9 +106,10 @@ enum PlayChoiceStore {
             PlaybackTrackLabels.menuRows(type: type, streams: source.mediaStreams.filter { $0.type == type },
                                          preferredLanguages: [language ?? "", Self.language]).map { (String($0.index), $0.label) }
         }
+        // Not shown: Jellyfin stream types.
         let audio = rows("Audio", settings?.audioLanguage), subtitles = rows("Subtitle", settings?.subtitleLanguage)
-        if audio.count > 1 { groups.append(Group(id: "audio", title: "Audio", rows: audio, selected: current.audio.map(String.init) ?? "")) }
-        if !subtitles.isEmpty { groups.append(Group(id: "subtitles", title: "Subtitles", rows: subtitles, selected: String(current.subtitle ?? -1))) }
+        if audio.count > 1 { groups.append(Group(id: "audio", title: tr("Audio"), rows: audio, selected: current.audio.map(String.init) ?? "")) }
+        if !subtitles.isEmpty { groups.append(Group(id: "subtitles", title: tr("Subtitles"), rows: subtitles, selected: String(current.subtitle ?? -1))) }
         return groups
     }
 

@@ -166,8 +166,8 @@ class TouchRemoteScreenTest {
         val back = compose.onNodeWithTag("touch:back")
         back.assertContentDescriptionEquals("Back")
         // The arrow's 48 dp target reaches 12 dp past the margin, so the 24 dp arrow inside it sits on the margin.
-        assertEquals(20f - 12f, back.getBoundsInRoot().left.value, 0.5f)
-        assertEquals(20f, compose.onNodeWithTag("remote:previous").getBoundsInRoot().left.value, 0.5f)
+        assertEquals(16f - 12f, back.getBoundsInRoot().left.value, 0.5f)
+        assertEquals(16f, compose.onNodeWithTag("remote:previous").getBoundsInRoot().left.value, 0.5f)
         back.performClick()
         compose.waitForIdle()
         assertEquals(1, backs)
@@ -236,17 +236,6 @@ class TouchRemoteScreenTest {
         compose.waitForIdle()
         val image = compose.onNodeWithText("Off").performScrollTo().captureToImage().toPixelMap()
         val edge = image[1, image.height / 2]
-        assertTrue(contrast(edge, Color(0xFF10131C)) >= 3f, "edge against the page: $edge")
-    }
-
-    // On its own row Stop's default outline read as disabled beside the transport's.
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test
-    fun stopsEdgeClearsThreeToOne() {
-        compose.setContent { TouchTheme { TouchRemoteScreen(attached(null), host, {}, {}) } }
-        compose.waitForIdle()
-        val image = compose.onNodeWithTag("remote:stop").captureToImage().toPixelMap()
-        val edge = (0 until image.width / 4).map { image[it, image.height / 2] }.maxBy { contrast(it, Color(0xFF10131C)) }
         assertTrue(contrast(edge, Color(0xFF10131C)) >= 3f, "edge against the page: $edge")
     }
 

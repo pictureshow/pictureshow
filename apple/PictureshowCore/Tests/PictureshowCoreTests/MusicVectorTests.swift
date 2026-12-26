@@ -30,7 +30,7 @@ final class MusicVectorTests: XCTestCase {
         if let path = ProcessInfo.processInfo.environment["PICTURESHOW_SPEC_DIR"] { root = URL(fileURLWithPath: path) }
         else { var p = URL(fileURLWithPath: #filePath); for _ in 0..<5 { p.deleteLastPathComponent() }; root = p.appendingPathComponent("spec") }
         var ids = Set<String>(), caseCount = 0, stepCount = 0
-        let counts = ["music-catalog": 34, "music-queue": 26, "music-session": 16, "music-reports": 9, "music-quality": 20, "music-playlists": 14]
+        let counts = ["music-catalog": 34, "music-queue": 29, "music-session": 16, "music-reports": 9, "music-quality": 20, "music-playlists": 14]
         for suite in MusicVectorRunner.operations.keys.sorted() {
             let d = try MusicInput.object(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("vectors/\(suite).json"))))
             XCTAssertEqual(try MusicInput.int(d, "schemaVersion"), 1)
@@ -53,7 +53,7 @@ final class MusicVectorTests: XCTestCase {
                 caseCount += 1
             }
         }
-        XCTAssertEqual(caseCount, 119)
+        XCTAssertEqual(caseCount, 122)
         XCTAssertEqual(stepCount, 101)
     }
 

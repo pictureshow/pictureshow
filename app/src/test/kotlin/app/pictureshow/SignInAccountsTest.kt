@@ -227,12 +227,12 @@ class SignInAccountsTest {
         launch()
         waitForText(home)
         compose.switchUser()
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
     }
 
     /** A new viewer's sign-in opens on the code; the password is one press below it (AUTH-04). */
     private fun usePassword() {
-        waitForText("123456")
+        waitForText("123 456")
         click("Use a password")
         waitForText("Sign in to Screen room")
     }
@@ -254,9 +254,25 @@ class SignInAccountsTest {
     fun emptyDiscoveryStatusIsLiveAndReachableByDpad() {
         discovered.complete(emptyList())
         launch()
-        waitForText("No servers found on your network.")
-        assertStatus("No servers found on your network.")
-        compose.onNodeWithText("Connect").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        waitForText("No server found on this network")
+        assertStatus("No server found on this network")
+        compose.onNodeWithText("Type an address").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun theLastServerHasTheFirstFocusAndAFoundOneDoesNotTakeIt() {
+        val cabin = Server("cabin", "Cabin", "https://cabin.example.test", "12")
+        runBlocking { accounts.remember(account.copy(server = cabin)) }
+        chooser()
+        click("Switch server")
+        waitForText("Choose your server")
+        compose.onNodeWithText("Screen room").assertIsFocused()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { discovered.complete(listOf(DiscoveredServer("http://192.0.2.9:8096", "attic", "Attic"))) }
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onNodeWithText("Attic").assertExists()
+        compose.onNodeWithText("Screen room").assertIsFocused()
+        compose.mainClock.autoAdvance = true
     }
 
     @Test
@@ -266,18 +282,17 @@ class SignInAccountsTest {
         discovered.complete(emptyList())
         probeResult = ClientResult.Failure(ClientError(ErrorKind.NETWORK, failure))
         launch()
+        click("Type an address")
         click("Connect")
         waitForText(failure)
         assertStatus(failure)
         compose.onNodeWithText("Connect").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        key(Key.DirectionDown)
-        compose.onNodeWithText(failure).onParent().assertIsFocused()
-        key(Key.DirectionDown)
+        key(Key.DirectionRight)
         compose.onNodeWithText("Custom headers").assertIsFocused()
         key(Key.DirectionUp)
         compose.onNodeWithText(failure).onParent().assertIsFocused()
         key(Key.DirectionUp)
-        compose.onNodeWithText("Connect").assertIsFocused()
+        compose.onNodeWithContentDescription("Server address").assertIsFocused()
     }
 
     @Test
@@ -297,34 +312,27 @@ class SignInAccountsTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         assertStatus(refusal)
         click("Sign in")
-        key(Key.DirectionDown)
-        compose.onNodeWithText(refusal).onParent().assertIsFocused()
-        key(Key.DirectionDown)
-        compose.onNodeWithText("Back").assertIsFocused()
         key(Key.DirectionUp)
         compose.onNodeWithText(refusal).onParent().assertIsFocused()
-        key(Key.DirectionUp)
+        key(Key.DirectionDown)
         compose.onNodeWithText("Sign in").assertIsFocused()
     }
 
     @Test
-    fun aNewViewersCodeOffersThePasswordAndAnnouncesWaitingStatus() {
+    fun aNewViewersCodeOffersThePassword() {
         chooser()
         click("Add user")
-        waitForText("123456")
+        waitForText("123 456")
         compose.onNodeWithContentDescription("Quick Connect code 1 2 3 4 5 6")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         compose.onNodeWithText("Use a password").assertIsFocused()
-        compose.onNodeWithText("Waiting for approval").onParent()
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
-        compose.onNodeWithText("Waiting for approval")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test
     fun remoteFieldsExposeEditableSemanticsBeforeOpeningKeyboard() {
         launch()
+        click("Type an address")
         compose.onNodeWithContentDescription("Server address")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, true))
         // Accessibility can set text without a hardware activation; keyboard remains an explicit action.
@@ -350,9 +358,9 @@ class SignInAccountsTest {
     fun backFromLoginRestoresTheEntryThatOpenedIt() {
         chooser()
         click("Add user")
-        waitForText("123456")
+        waitForText("123 456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         compose.onNodeWithContentDescription("Add user").assertIsFocused()
     }
 
@@ -361,19 +369,19 @@ class SignInAccountsTest {
         chooser()
         repeat(3) {
             click("Switch server")
-            waitForText("Find your Jellyfin server")
-            // The remembered server has the first focus; the address is beside it.
-            compose.onNodeWithContentDescription("Server address").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-            key(Key.DirectionCenter)
+            waitForText("Choose your server")
+            click("Type an address")
             compose.onNodeWithContentDescription("Server address").performTextInput("bad.example.test")
-            click("Remembered accounts")
-            waitForText("Who’s watching?")
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            click("Who's watching?")
+            waitForText("Who's watching?")
         }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForText("Viewer one")
         // A new Add a server is fresh, rather than a retained bad-address entry.
         compose.switchUser()
         click("Switch server")
+        click("Type an address")
         compose.onNodeWithContentDescription("Server address").assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.EditableText,
@@ -388,7 +396,7 @@ class SignInAccountsTest {
         launch()
         waitForText("Sign in as Viewer one")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         click("Viewer one on Screen room · Session ended · Sign in again")
         waitForText("Sign in as Viewer one")
         usePassword()
@@ -398,12 +406,12 @@ class SignInAccountsTest {
                 androidx.compose.ui.text.AnnotatedString(account.user.name)
             )
         )
-        click("Back")
-        waitForText("Who’s watching?")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForText("Who's watching?")
         manage()
         click("Remove Viewer one on Screen room")
         click("Remove account")
-        waitForText("Find your Jellyfin server")
+        waitForText("Choose your server")
         assertTrue(accounts.snapshots.value.accounts.isEmpty())
         assertEquals(listOf(server), accounts.snapshots.value.rememberedServers)
     }
@@ -416,10 +424,10 @@ class SignInAccountsTest {
             accounts.signOutKeepingAccount(account.key)
         }
         launch()
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         click("Viewer one on Screen room · Signed out · Sign in again")
         waitForText("Sign in as Viewer one")
-        waitForText("123456")
+        waitForText("123 456")
         compose.onNodeWithText("Your session ended. Sign in again.").assertDoesNotExist()
         compose.onNodeWithText("Use a password").assertIsFocused()
         usePassword()
@@ -438,8 +446,8 @@ class SignInAccountsTest {
         authResult = ClientResult.Failure(ClientError(ErrorKind.INVALID_CREDENTIALS, "Sign-in refused."))
         launch()
         usePassword()
-        click("Use Quick Connect")
-        waitForText("123456")
+        click("Use a code")
+        waitForText("123 456")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         click("Sign in")
@@ -478,7 +486,7 @@ class SignInAccountsTest {
             SemanticsMatcher.expectValue(
                 SemanticsProperties.ContentDescription,
                 listOf(
-                    "Remove remembered account? This removes Viewer one on Screen room from this TV. Other accounts stay signed in. " +
+                    "Remove remembered account? This removes Viewer one on Screen room from this device. Other accounts stay signed in. " +
                         "You can add it again later. Downloads saved for it on this device are deleted."
                 )
             )
@@ -531,17 +539,21 @@ class SignInAccountsTest {
     @Test
     fun addressHasOneAccessibleLabel() {
         launch()
+        click("Type an address")
         compose.onNodeWithText("Server address", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Server address").assertExists()
     }
 
     @Test
     fun statusTextHasInnerPadding() {
+        discovered.complete(emptyList())
         launch()
-        val status = compose.onNodeWithText("Looking for servers…")
-        val inner = status.fetchSemanticsNode().boundsInRoot
-        val outer = status.onParent().fetchSemanticsNode().boundsInRoot
-        assertTrue(inner.left - outer.left >= 24f, "Text needs padding inside the focus border")
+        waitForText("No server found on this network")
+        val status = compose.onNodeWithText("No server found on this network")
+        // Positions, not bounds: those are cut at the edge of the scrolling column.
+        val inner = status.fetchSemanticsNode().positionInRoot
+        val outer = status.onParent().fetchSemanticsNode().positionInRoot
+        assertTrue(inner.x - outer.x >= 24f, "Text needs padding inside the focus border")
     }
 
     @Test
@@ -573,7 +585,7 @@ class SignInAccountsTest {
         manage()
         click("Remove server Screen room")
         waitForText("Remove server?")
-        compose.onNodeWithText("This removes Screen room and 2 remembered accounts from this TV.").assertExists()
+        compose.onNodeWithText("This removes Screen room and 2 remembered accounts from this device.").assertExists()
         click("Remove server")
         waitForText("Manage profiles")
         assertEquals(listOf(elsewhere), accounts.snapshots.value.accounts)
@@ -649,7 +661,7 @@ class SignInAccountsTest {
         launch()
         waitForText("Viewer one")
         compose.switchUser()
-        waitForText("Who’s watching?")
+        waitForText("Who's watching?")
         waitFor("the current profile focused") {
             compose.onAllNodes(hasContentDescription("Viewer one") and isFocused()).fetchSemanticsNodes().size == 1
         }
@@ -671,7 +683,7 @@ class SignInAccountsTest {
         click("Viewer one on Screen room")
         waitForText("Viewer one")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Who’s watching?").assertDoesNotExist()
+        compose.onNodeWithText("Who's watching?").assertDoesNotExist()
     }
 
     private fun passwordCompletion(authorized: Account, addServer: Boolean = false, expired: Boolean = false) {
@@ -685,6 +697,7 @@ class SignInAccountsTest {
             chooser()
             if (addServer) {
                 click("Switch server")
+                click("Type an address")
                 click("Connect")
             } else {
                 click("Add user")
@@ -705,22 +718,22 @@ class SignInAccountsTest {
         assertEquals(authorized.user.name to "test-password", signedIn)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Sign in to Screen room").assertDoesNotExist()
-        compose.onNodeWithText("Who’s watching?").assertDoesNotExist()
-        compose.onNodeWithText("Find your Jellyfin server").assertDoesNotExist()
+        compose.onNodeWithText("Who's watching?").assertDoesNotExist()
+        compose.onNodeWithText("Choose your server").assertDoesNotExist()
     }
 
     private fun sameAccountQuickConnect(authorized: Account) {
         chooser()
         click("Add user")
-        waitForText("123456")
+        waitForText("123 456")
         quickAuthorized.complete(authorized)
         waitForText("Viewer one")
-        compose.onNodeWithText("123456").assertDoesNotExist()
+        compose.onNodeWithText("123 456").assertDoesNotExist()
         assertEquals(authorized, accounts.snapshots.value.currentAccount)
         assertEquals(authorized.accessToken, catalogTokens.last(), "Home must load with the newly saved credential")
         // A completed sign-in installs Home as the root, so Back cannot reveal login or its code.
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Sign in to Screen room").assertDoesNotExist()
-        compose.onNodeWithText("123456").assertDoesNotExist()
+        compose.onNodeWithText("123 456").assertDoesNotExist()
     }
 }

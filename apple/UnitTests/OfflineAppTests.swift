@@ -111,9 +111,12 @@ final class OfflineAppTests: XCTestCase {
             return try JSONDecoder().decode(MediaSource.self, from: JSONSerialization.data(withJSONObject: json))
         }
         XCTAssertTrue(OriginalSupport.playsHere(try source("mp4", video: "h264", audio: "aac")))
-        XCTAssertTrue(OriginalSupport.playsHere(try source("mov,mp4,m4a", video: "hevc", audio: "eac3")))
+        let decodes = AppleVideo(hevcLevel: 153, av1Level: 13), not = AppleVideo()
+        for codec in ["hevc", "av1"] {
+            XCTAssertTrue(OriginalSupport.playsHere(try source("mov,mp4,m4a", video: codec, audio: "eac3"), on: decodes))
+            XCTAssertFalse(OriginalSupport.playsHere(try source("mov,mp4,m4a", video: codec, audio: "eac3"), on: not))
+        }
         XCTAssertFalse(OriginalSupport.playsHere(try source("mkv", video: "h264", audio: "aac")))
-        XCTAssertFalse(OriginalSupport.playsHere(try source("mp4", video: "av1", audio: "aac")))
         XCTAssertFalse(OriginalSupport.playsHere(try source("mp4", video: "h264", audio: "dts")))
         XCTAssertFalse(OriginalSupport.playsHere(nil))
     }

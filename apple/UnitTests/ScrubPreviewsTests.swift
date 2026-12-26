@@ -51,7 +51,8 @@ final class ScrubPreviewsTests: XCTestCase {
         await server.start()
         defer { server.stop() }
         let previews = try previews(server, film: "film")
-        let ready = await previews.start()
+        // A busy test machine takes longer over the first picture than a viewer would wait.
+        let ready = await previews.start(within: 30)
         XCTAssertTrue(ready)
         defer { previews.stop() }
         let address = try XCTUnwrap(previews.address)

@@ -528,11 +528,23 @@ class MusicHostTest {
         until("the stop") { !music.state.value.outputActive }
     }
 
-    @Test fun anotherAlbumAsksFirstAndCancelLeavesTheQueue() {
+    @Test fun anotherAlbumPlaysAtOnceWhenNothingWasPutInByHand() {
         val music = host()
         ready(music)
         music.request(album("a", "b"))
         until("the queue") { music.state.value.queue?.entries?.size == 2 }
+        music.request(album("x", context = "other"))
+        until("the other album") { music.state.value.queue?.entries?.map { it.media } == listOf("x") }
+        assertEquals(null, music.state.value.prompt)
+    }
+
+    @Test fun anotherAlbumAsksWhenAnAddedSongWaitsAndCancelLeavesTheQueue() {
+        val music = host()
+        ready(music)
+        music.request(album("a", "b"))
+        until("the queue") { music.state.value.queue?.entries?.size == 2 }
+        music.append(account, tracks("c"))
+        until("the added song") { music.state.value.queue?.entries?.size == 3 }
         music.request(album("x", context = "other"))
         until("the question") { music.state.value.prompt?.kind == "replace" }
         val before = music.state.value.queue!!.order

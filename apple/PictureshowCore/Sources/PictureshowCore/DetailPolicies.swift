@@ -19,16 +19,31 @@ public enum DetailFeedback {
     }
 
     public static func requestedActionLabel(target: String, newlyAccepted: Bool) -> String {
-        guard newlyAccepted else { return "\(heldActionLabel(target: target)) already requested" }
+        if newlyAccepted {
+            switch target {
+            // For translators: read out when Play was pressed and playing hasn't begun.
+            case "primary": return tr("Play requested")
+            // For translators: read out when playing from the start was asked for and hasn't begun.
+            case "from-start": return tr("Start requested")
+            // For translators: read out when the Watched button was pressed and the server hasn't answered.
+            case "played": return tr("Watched change requested")
+            // For translators: read out when the Favorite button was pressed and the server hasn't answered.
+            default: return tr("Favorite change requested")
+            }
+        }
         switch target {
-        case "primary": return "Play requested"
-        case "from-start": return "Start requested"
-        default: return "\(heldActionLabel(target: target)) change requested"
+        // For translators: the Play button was pressed already.
+        case "primary": return tr("Play already requested")
+        case "from-start": return tr("Play from start already requested")
+        // For translators: the Watched button was pressed already.
+        case "played": return tr("Watched already requested")
+        // For translators: the Favorite button was pressed already.
+        default: return tr("Favorite already requested")
         }
     }
 
     public static func catalogRevisionNeedsRefresh(previous: Int64?, current: Int64) -> Bool { previous == nil || previous != current }
-    public static func readBandText(retrying: Bool, reason: String) -> String { retrying ? "Loading item. Please wait." : reason }
+    public static func readBandText(retrying: Bool, reason: String) -> String { retrying ? tr("Loading item. Please wait.") : reason }
     public static func sessionNeedsRead(newRevision: Bool, refreshed: Bool, container: Bool, alreadyConfirmed: Bool) -> Bool {
         newRevision && (refreshed || container) && !(refreshed && alreadyConfirmed)
     }
@@ -48,11 +63,28 @@ public enum DetailFeedback {
     }
 
     public static func heldActionLabel(target: String) -> String {
-        switch target { case "primary": return "Play"; case "from-start": return "Play from start"; case "played": return "Watched"; default: return "Favorite" }
+        switch target {
+        // For translators: the button that starts a film or episode.
+        case "primary": return tr("Play")
+        case "from-start": return tr("Play from start")
+        // For translators: the name of the button that marks a title watched.
+        case "played": return tr("Watched")
+        // For translators: the button with a heart that keeps a title among the favorites.
+        default: return tr("Favorite")
+        }
     }
 
     public static func unavailableActionLabel(target: String) -> String {
-        target == "from-start" ? "Start unavailable" : "\(heldActionLabel(target: target)) unavailable"
+        switch target {
+        // For translators: the Play button, which can't be used now.
+        case "primary": return tr("Play unavailable")
+        // For translators: the button that plays from the start, which can't be used now.
+        case "from-start": return tr("Start unavailable")
+        // For translators: the Watched button, which can't be used now.
+        case "played": return tr("Watched unavailable")
+        // For translators: the Favorite button, which can't be used now.
+        default: return tr("Favorite unavailable")
+        }
     }
 
     /// Transport generations share one error episode until Retry or settlement clears it.
@@ -71,7 +103,7 @@ public enum DetailFeedback {
         newlyAccepted && requested && available
     }
 
-    public static func readyCue(actionLabel: String) -> String { "Ready. \(actionLabel)" }
+    public static func readyCue(actionLabel: String) -> String { tr("Ready. {action}", ["action": actionLabel]) }
 
     public static func catalogArrivalUsesAnimation(accessibilityEnabled: Bool, sourceIsPlayback: Bool, destinationIsCatalog: Bool, returning: Bool = false) -> Bool {
         if returning { return !(sourceIsPlayback && destinationIsCatalog) }
@@ -104,7 +136,7 @@ public enum DetailFeedback {
     public static func readerFocusMayClear(currentPage: Bool, ownedHeader: Bool, sameNativeNode: Bool) -> Bool { currentPage && ownedHeader && sameNativeNode }
     public static func retryDescription(reason: String) -> String {
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return "Retry. Loading failed. \(reason)"
+        return tr("Retry. Loading failed. {reason}", ["reason": reason])
     }
     public static func retryFailureCue(baseline: Int64?, attempt: Int64, loading: Bool, failed: Bool, resumed: Bool) -> Bool {
         baseline.map { attempt > $0 } == true && !loading && failed && resumed
@@ -117,12 +149,15 @@ public enum DetailFeedback {
     /// is the item that played, trimmed; a nameless item reads "this".
     public static func playbackFinishedLine(title: String?) -> String {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return "Finished. You watched \(trimmed.isEmpty ? "this" : trimmed) to the end."
+        return trimmed.isEmpty
+            ? tr("Finished. You watched this to the end.")
+            : tr("Finished. You watched {title} to the end.", ["title": trimmed])
     }
     public static func completionIntentRetained(reportFailed: Bool, reportPending: Bool, rawReadSucceeded: Bool) -> Bool { !reportFailed && (reportPending || !rawReadSucceeded) }
     public static func rawReadMatchesAcknowledgement(raw: ItemUserData?, acknowledged: ItemUserData) -> Bool { raw == acknowledged }
     public static func playedRequestNotice(wanted: Bool, current: Bool) -> String? {
-        wanted == current ? "Nothing changed. This item is already \(current ? "watched" : "unwatched")." : nil
+        guard wanted == current else { return nil }
+        return current ? tr("Nothing changed. This item is already watched.") : tr("Nothing changed. This item is already unwatched.")
     }
 
     /// A viewer choice accepted after a completion report begins supersedes that report.
@@ -134,8 +169,9 @@ public enum DetailFeedback {
     public static func pendingPlainLabel(target: String, known: Bool, played: Bool, favorite: Bool) -> String {
         guard known else { return heldActionLabel(target: target) }
         switch target {
-        case "played": return played ? "Mark unwatched" : "Mark watched"
-        case "favorite": return favorite ? "Unfavorite" : "Favorite"
+        case "played": return played ? tr("Mark unwatched") : tr("Mark watched")
+        // For translators: the button that takes a title out of the favorites.
+        case "favorite": return favorite ? tr("Unfavorite") : tr("Favorite")
         default: return heldActionLabel(target: target)
         }
     }
@@ -204,7 +240,7 @@ public struct DetailReadyFeedback: Sendable {
         // Native label queries can arrive before the SwiftUI settlement publication.
         // They must name this same selected held episode, never a prefetched peer.
         if sameFocus && wasHeld && nativePresented == focused { presentedFocus = focused }
-        let cue: String? = wasHeld && !held && usable && sameFocus && presentedFocus == focused ? "Ready" : nil
+        let cue: String? = wasHeld && !held && usable && sameFocus && presentedFocus == focused ? tr("Ready") : nil
         wasHeld = held || (wasHeld && sameFocus && (!usable || (cue != nil && !submitted)))
         if cue != nil && submitted { presentedFocus = nil }
         previousFocus = focused

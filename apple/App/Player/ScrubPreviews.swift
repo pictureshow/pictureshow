@@ -66,6 +66,7 @@ final class ScrubPreviews: @unchecked Sendable {
 
     private func prepare() async -> Bool {
         guard (2...4096).contains(size.width), (2...4096).contains(size.height), let blank = await encode(nil, at: 0), let codec = Self.codec(blank.header) else { return false }
+        guard (try? await SignInGate.pass(master)) != nil else { return false }
         var request = MediaRequests.adding(URLRequest(url: master, timeoutInterval: 2))
         request.setValue("application/vnd.apple.mpegurl", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await Self.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,

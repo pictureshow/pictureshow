@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -23,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pictureshow.core.sync.SyncStayReminder
+import app.pictureshow.ui.DarkLook
 import org.koin.compose.koinInject
 
 /** SYN-08 reminder routes: Home, Libraries and title pages. */
@@ -114,7 +114,7 @@ internal fun TvSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, onLe
     val watchDescription = stringResource(R.string.sync_stay_watch_description, group)
     val leaveDescription = stringResource(R.string.sync_stay_leave_description, group)
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF1B2130)).padding(horizontal = 48.dp, vertical = 8.dp).testTag("sync:stay"),
+        Modifier.fillMaxWidth().background(DarkLook.panel).padding(horizontal = 48.dp, vertical = 8.dp).testTag("sync:stay"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -126,12 +126,12 @@ internal fun TvSyncStayBar(reminder: SyncStayReminder, onWatch: () -> Unit, onLe
             overflow = TextOverflow.Ellipsis
         )
         if (reminder.rejoin) {
-            androidx.tv.material3.Button(
+            app.pictureshow.tv.Button(
                 onClick = onWatch,
                 modifier = Modifier.semantics { contentDescription = watchDescription }.testTag("sync:stay:watch")
             ) { androidx.tv.material3.Text(stringResource(R.string.sync_stay_watch)) }
         }
-        androidx.tv.material3.OutlinedButton(
+        app.pictureshow.tv.Button(
             onClick = onLeave,
             modifier = Modifier.semantics { contentDescription = leaveDescription }.testTag("sync:stay:leave")
         ) { androidx.tv.material3.Text(stringResource(R.string.sync_stay_leave)) }

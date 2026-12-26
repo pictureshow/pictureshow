@@ -90,6 +90,29 @@ final class SeerrClientTests: XCTestCase {
         XCTAssertEqual(script.remaining, 0)
     }
 
+    /// AUTH-25: without encryption a cookie, a key or the saved password goes only to the Seerr the viewer connected to.
+    func testAStrangersSeerrGetsNothing() async throws {
+        let plain = "http://192.0.2.7:5055", secret = SeerrSecret(cookie: "connect.sid=s%3Aold", username: "pilot", password: "pw")
+        func client(_ answers: [(String, SeerrHTTPResponse)], key: String?) -> (SeerrClient, Script) {
+            let script = Script(answers), send = script.transport
+            let who = WhoAnswers(network: { "home" }) { try? await SeerrClient.serverKey(url: $0, transport: send) }
+            return (SeerrClient(config: SeerrConfig(url: plain, mode: .jellyfin, user: SeerrUser(id: 2), serverKey: key), secret: secret, transport: send, who: who), script)
+        }
+        let trending = ("discover/trending", Self.json(["results": []]))
+        let (own, asked) = client([("settings/public", Self.json(["vapidPublic": "Mine"])), trending, trending], key: "Mine")
+        _ = try await own.trending(); _ = try await own.trending()
+        XCTAssertEqual(asked.paths.filter { $0 == "settings/public" }.count, 1)
+        XCTAssertNil(asked.requests.first?.value(forHTTPHeaderField: "Cookie"))
+
+        let (other, stranger) = client([("settings/public", Self.json(["vapidPublic": "Theirs"])), trending], key: "Mine")
+        await XCTAssertThrowsSeerr(.another) { _ = try await other.trending() }
+        let (silent, mute) = client([("settings/public", Self.json([:])), ("settings/public", Self.json([:])), trending], key: "Mine")
+        await XCTAssertThrowsSeerr(.needsHTTPS) { _ = try await silent.trending() }
+        let (old, unasked) = client([trending], key: nil)
+        await XCTAssertThrowsSeerr(.connectAgain) { _ = try await old.trending() }
+        for script in [stranger, mute, unasked] { XCTAssertTrue(script.requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil }) }
+    }
+
     func testMissingPermissionIsNeverMistakenForAnEndedSession() async {
         let script = Script([
             ("request", Self.json(["message": "You do not have permission to make movie requests."], 403)),

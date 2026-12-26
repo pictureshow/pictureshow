@@ -48,13 +48,17 @@ extension MediaItem {
 
     var symbol: String {
         switch type {
+        // Not shown: Jellyfin item types.
         case "Series", "Season", "Episode": return "tv"
         case "BoxSet": return "square.stack"
+        // Not shown: Jellyfin item type.
         case "Person": return "person"
         case "MusicAlbum": return "square.stack"
         case "MusicArtist": return "music.mic"
         case "MusicGenre": return "guitars"
+        // Not shown: Jellyfin item type.
         case "Audio": return "music.note"
+        // Not shown: Jellyfin item type.
         case "Playlist" where mediaType == "Audio": return "music.note.list"
         default: break
         }
@@ -82,27 +86,66 @@ struct WatchBadge: View {
         if !ticks {
             EmptyView()
         } else if case .unplayed(let unplayed) = item.cardBadge, item.musicRoute == nil {
-            count(unplayed).accessibilityLabel("\(unplayed) unwatched")
+            if let n = Int(unplayed) {
+                count(counted(n)).accessibilityLabel(trn(n, "{n} unwatched", "{n} unwatched", ["n": counted(n)]))
+            } else {
+                count(unplayed).accessibilityLabel(tr("{count} unwatched", ["count": unplayed]))
+            }
         } else if case .titles(let titles) = item.cardBadge {
-            count(titles).accessibilityLabel(titles == "1" ? "1 title" : "\(titles) titles")
+            if let n = Int(titles) {
+                // For translators: counts films and shows.
+                count(counted(n)).accessibilityLabel(trn(n, "{n} title", "{n} titles", ["n": counted(n)]))
+            } else {
+                count(titles).accessibilityLabel(trn(999, "{n}+ titles", "{n}+ titles", ["n": 999]))
+            }
         } else if item.cardBadge == .watched, item.musicRoute == nil {
             // A played song or album isn't "watched"; music cards carry no watched mark.
             Image(systemName: "checkmark")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Theme.onAccent)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(Theme.accent))
-                .accessibilityLabel("Watched")
+                .font(.system(size: DesignTokens.badgeTick * 0.8, weight: .bold))
+                .foregroundStyle(Theme.onAmber)
+                .frame(width: DesignTokens.badgeSize, height: DesignTokens.badgeSize)
+                .background(Circle().fill(Theme.amber))
+                .padding(DesignTokens.badgeRing)
+                .background(Circle().fill(Theme.background))
+                .padding(-DesignTokens.badgeRing)
+                // For translators: the name of the button that marks a title watched.
+                .accessibilityLabel(tr("Watched"))
         }
     }
 
     private func count(_ label: String) -> some View {
         Text(label)
-            .font(.caption.weight(.bold)).monospacedDigit()
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .foregroundStyle(Theme.onAccent)
-            .background(Capsule().fill(Theme.accent))
+            .look(.small, .semibold, digits: true).foregroundStyle(Theme.text)
+            .padding(.horizontal, DesignTokens.badgeCountPadding)
+            .frame(minWidth: DesignTokens.badgeSize, minHeight: DesignTokens.badgeSize)
+            .background(Capsule().fill(DesignTokens.badge))
     }
+}
+
+/// What a card's picture carries: one badge at its corner, and how far it was watched along its foot.
+struct CardMarks: ViewModifier {
+    let item: MediaItem
+    var progress: Double?
+    /// A picture too small for the full marks.
+    var small = false
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let progress {
+                    let inset = small ? 4 : DesignTokens.progressInset
+                    LinearGradient(colors: [.black.opacity(0), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: small ? 20 : DesignTokens.progressShadeHeight)
+                        .overlay(alignment: .bottom) { ProgressStrip(value: progress).padding(inset) }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                WatchBadge(item: item).scaleEffect(small ? 0.75 : 1, anchor: .topTrailing).padding(small ? 4 : DesignTokens.badgeInset)
+            }
+    }
+}
+
+extension View {
+    func cardMarks(_ item: MediaItem, small: Bool = false) -> some View { modifier(CardMarks(item: item, progress: item.cardProgress(), small: small)) }
 }
 
 /// A poster card: 2:3 artwork with title and year beneath.
@@ -118,12 +161,12 @@ struct PosterCard: View {
     var aspect: CGFloat = 1.5
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.captionSpacing) {
             artwork
             if showsText {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.displayEpisodeTitle).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                    if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
+                    Text(item.displayEpisodeTitle).look(.cardTitle).foregroundStyle(Theme.text).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                    if let subtitle = isHome ? (homeSubtitle ?? item.cardCaption) : item.cardSubtitle { Text(subtitle).look(.small).foregroundStyle(Theme.muted).lineLimit(1) }
                 }
                 .frame(width: width, alignment: .leading)
             }
@@ -132,23 +175,14 @@ struct PosterCard: View {
     }
 
     @ViewBuilder private var artwork: some View {
-        let image = ArtworkImage(url: url, placeholderSymbol: item.symbol)
+        let image = ItemArtwork(item: item, width: Int(width * 3))
             .frame(width: width, height: width * aspect)
-            .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(8) }
-            .overlay(alignment: .bottom) {
-                if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(8) }
-            }
+            .cardMarks(item)
         #if os(tvOS)
         image
         #else
         image.clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(.white.opacity(0.06)))
         #endif
-    }
-
-    private var url: URL? {
-        guard let account = app.account, let client = app.client else { return nil }
-        return client.artworkURL(account: account, item: item, kind: .poster, width: Int(width * 3))
     }
 }
 
@@ -164,11 +198,11 @@ struct WideCard: View {
     var isHome = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.captionSpacing) {
             artwork
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
+                Text(title).look(.cardTitle).foregroundStyle(Theme.text).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                if let subtitle { Text(subtitle).look(.small).foregroundStyle(Theme.muted).lineLimit(1) }
             }
             .frame(width: width, alignment: .leading)
         }
@@ -181,6 +215,7 @@ struct WideCard: View {
     }
 
     private var subtitle: String? {
+        if item.isMissing, let missing = CatalogPresentation.missingLabel(item) { return missing }
         if isHome { return homeSubtitle ?? item.cardCaption }
         if item.type == "Episode" {
             let label = Format.episode(item)
@@ -193,15 +228,11 @@ struct WideCard: View {
     @ViewBuilder private var artwork: some View {
         let image = ResumeCardImage(item: item, width: width)
             .frame(width: width, height: width * 9 / 16)
-            .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(8) }
-            .overlay(alignment: .bottom) {
-                if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(10) }
-            }
+            .cardMarks(item)
         #if os(tvOS)
         image
         #else
         image.clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(.white.opacity(0.06)))
         #endif
     }
 
@@ -211,28 +242,42 @@ struct WideCard: View {
     }
 }
 
-/// A focusable/tappable card that opens a route. On tvOS the card style supplies the lift, shadow and parallax
-/// that Apple TV viewers expect; the title sits outside the button so it doesn't scale with the art.
+/// A card that opens a route. On Apple TV the caption stands outside the button, so only the picture grows.
 struct CardLink<Label: View, Below: View>: View {
     let route: Route
     let spokenTitle: String
+    var round = false
     @ViewBuilder var label: () -> Label
     @ViewBuilder var below: () -> Below
+    @FocusState private var focused: Bool
 
     var body: some View {
         #if os(tvOS)
-        VStack(alignment: .leading, spacing: 14) {
-            NavigationLink(value: route) { label() }
-                .buttonStyle(.card)
-                .accessibilityLabel(spokenTitle)
-            below().accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Theme.captionSpacing) {
+            Group {
+                if round { link.buttonStyle(.lookFace) } else { link.buttonStyle(.lookCard) }
+            }
+            .focused($focused)
+            .accessibilityLabel(spokenTitle)
+            below().environment(\.cardFocused, focused).accessibilityHidden(true)
         }
         #else
         NavigationLink(value: route) {
-            VStack(alignment: .leading, spacing: 8) { label(); below() }
+            VStack(alignment: .leading, spacing: Theme.captionSpacing) { label(); below() }
         }
         .buttonStyle(.plain)
         #endif
+    }
+
+    private var link: some View { NavigationLink(value: route) { label() } }
+}
+
+private struct CardFocused: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The remote is on the picture this caption belongs to.
+    var cardFocused: Bool {
+        get { self[CardFocused.self] }
+        set { self[CardFocused.self] = newValue }
     }
 }
 
@@ -250,11 +295,25 @@ struct ItemCard: View {
     /// Square covers for music results.
     var square = false
 
+    #if os(tvOS)
+    @Environment(\.homeSong) private var homeSong
+    #endif
+
     var body: some View {
         #if os(tvOS)
-        CardLink(route: route ?? item.route, spokenTitle: [item.displayEpisodeTitle, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }.joined(separator: ", ")) {
+        if item.id == HomeSong.id {
+            if let homeSong { HomeSongCard(song: homeSong, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth)) }
+        } else { card }
+        #else
+        card
+        #endif
+    }
+
+    @ViewBuilder private var card: some View {
+        #if os(tvOS)
+        CardLink(route: route ?? item.route, spokenTitle: commas([item.displayEpisodeTitle, homeSubtitle ?? item.cardSubtitle].compactMap { $0 }), round: item.type == "Person") {
             if item.type == "Person" {
-                PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
+                PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1)
             } else if wide { WideArtworkOnly(item: item, width: width ?? Theme.wideWidth) } else { PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: square ? 1 : 1.5) }
         } below: {
             CardCaption(item: item, wide: wide, width: width ?? (wide ? Theme.wideWidth : Theme.posterWidth), compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome)
@@ -263,10 +322,10 @@ struct ItemCard: View {
         #else
         NavigationLink(value: route ?? item.route) {
             if item.type == "Person" {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.captionSpacing) {
                     PosterArtworkOnly(item: item, width: width ?? Theme.posterWidth, aspect: 1).clipShape(Circle())
-                    Text(item.displayEpisodeTitle).font(.headline).lineLimit(2)
-                    if let homeSubtitle { Text(homeSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    Text(item.displayEpisodeTitle).look(.cardTitle).lineLimit(2)
+                    if let homeSubtitle { Text(homeSubtitle).look(.small).foregroundStyle(Theme.muted).lineLimit(2) }
                 }.frame(width: width ?? Theme.posterWidth)
             } else if wide { WideCard(item: item, width: width ?? Theme.wideWidth, compactTitle: compactTitle, homeSubtitle: homeSubtitle, isHome: isHome) } else { PosterCard(item: item, width: width ?? Theme.posterWidth, homeSubtitle: homeSubtitle, isHome: isHome, aspect: square ? 1 : 1.5) }
         }
@@ -283,10 +342,9 @@ struct PosterArtworkOnly: View {
     let width: CGFloat
     var aspect: CGFloat = 1.5
     var body: some View {
-        ArtworkImage(url: app.account.flatMap { a in app.client?.artworkURL(account: a, item: item, kind: .poster, width: Int(width * 2)) }, placeholderSymbol: item.symbol)
+        ItemArtwork(item: item, width: Int(width * 2))
             .frame(width: width, height: width * aspect)
-            .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(10) }
-            .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(12) } }
+            .cardMarks(item)
     }
 }
 
@@ -297,8 +355,7 @@ struct WideArtworkOnly: View {
     var body: some View {
         ResumeCardImage(item: item, width: width)
             .frame(width: width, height: width * 9 / 16)
-            .overlay(alignment: .topTrailing) { WatchBadge(item: item).padding(10) }
-            .overlay(alignment: .bottom) { if let progress = item.cardProgress() { ProgressStrip(value: progress).padding(14) } }
+            .cardMarks(item)
     }
 }
 
@@ -309,15 +366,17 @@ struct CardCaption: View {
     var compactTitle = false
     var homeSubtitle: String?
     var isHome = false
+    @Environment(\.cardFocused) private var focused
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold)).lineLimit(1)
-            if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(Theme.muted).lineLimit(isHome ? 2 : 1) }
+            CardLine(title, .cardTitle).foregroundStyle(focused ? Theme.text : Theme.muted)
+            if let subtitle { CardLine(subtitle, .small).foregroundStyle(Theme.muted) }
         }
         .frame(width: width, alignment: .leading)
     }
     private var title: String { (wide && item.type == "Episode" && !compactTitle && !isHome) ? (item.seriesName ?? item.displayEpisodeTitle) : item.displayEpisodeTitle }
     private var subtitle: String? {
+        if item.isMissing, let missing = CatalogPresentation.missingLabel(item) { return missing }
         if isHome { return homeSubtitle ?? item.cardCaption }
         if wide && item.type == "Episode" {
             let label = Format.episode(item)
@@ -336,6 +395,14 @@ extension EnvironmentValues {
     }
 }
 
+private extension MediaItem {
+    /// Everything a card may have had to cut: an episode with its show and number.
+    var wholeName: String {
+        guard type == "Episode" else { return displayEpisodeTitle }
+        return [seriesName, Format.episode(self).replacingOccurrences(of: " ", with: "\u{a0}").nilIfBlank, displayEpisodeTitle].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 /// CAT-40: what holding a title's card opens, the same few rows in the same order everywhere.
 struct ItemActions: View {
     @EnvironmentObject private var app: AppModel
@@ -346,25 +413,40 @@ struct ItemActions: View {
     var opens = true
 
     var body: some View {
+        Section(item.wholeName) { actions }
+    }
+
+    @ViewBuilder private var actions: some View {
         // Music opens its own screens and plays through the music queue, never the video player; it keeps Favorite.
         if item.musicRoute != nil {
             favoriteButton
+        // Not shown: Jellyfin item types.
         } else if ["Movie", "Episode", "Video", "MusicVideo", "Series", "Season", "Recording"].contains(item.type) {
             if CatalogPresentation.offersPlayback(item) || (item.type == "Series" && !item.isEmptyContainer) {
-                Button { app.play(item) } label: { Label(item.isResumable ? "Resume" : "Play", systemImage: "play.fill") }
+                Button { app.play(item) } label: {
+                    if item.isResumable {
+                        // For translators: a button that goes on with a film or episode where the viewer stopped.
+                        Label(tr("Resume"), systemImage: "play.fill")
+                    } else {
+                        // For translators: the button that starts a film or episode.
+                        Label(tr("Play"), systemImage: "play.fill")
+                    }
+                }
             }
-            if opens { NavigationLink(value: item.route) { Label("Open", systemImage: "info.circle") } }
+            // For translators: a button: open the page of this title.
+            if opens { NavigationLink(value: item.route) { Label(tr("Open"), systemImage: "info.circle") } }
             if !item.isMissing, !item.isEmptyContainer {
                 Button { Task { await toggleWatched() } } label: {
-                    Label(item.isWatched ? "Mark unwatched" : "Mark watched", systemImage: item.isWatched ? "eye.slash" : "checkmark.circle")
+                    Label(item.isWatched ? tr("Mark unwatched") : tr("Mark watched"), systemImage: item.isWatched ? "eye.slash" : "checkmark.circle")
                 }
             }
             favoriteButton
             if inWatching {
-                Button { Task { await app.takeOutOfWatching(item) } } label: { Label("Remove from Continue watching", systemImage: "minus.circle") }
+                Button { Task { await app.takeOutOfWatching(item) } } label: { Label(tr("Remove from Continue watching"), systemImage: "minus.circle") }
             } else if app.isTakenOut(item) {
-                Button { Task { await app.putBackInWatching(item) } } label: { Label("Put back in Continue watching", systemImage: "arrow.uturn.backward") }
+                Button { Task { await app.putBackInWatching(item) } } label: { Label(tr("Put back in Continue watching"), systemImage: "arrow.uturn.backward") }
             }
+        // Not shown: Jellyfin item types.
         } else if ["BoxSet", "Playlist"].contains(item.type) {
             favoriteButton
         }
@@ -372,20 +454,16 @@ struct ItemActions: View {
 
     private var favoriteButton: some View {
         Button { Task { await toggleFavorite() } } label: {
-            Label(item.userData.isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: item.userData.isFavorite ? "heart.slash" : "heart")
+            Label(item.userData.isFavorite ? tr("Remove from favorites") : tr("Add to favorites"), systemImage: item.userData.isFavorite ? "heart.slash" : "heart")
         }
     }
 
     private func toggleWatched() async {
-        guard let account = app.account, let client = app.client else { return }
-        _ = try? await client.played(account: account, itemID: item.id, value: !item.isWatched)
-        app.viewerChanged(itemID: item.id)
+        await app.toggleWatched(item)
     }
 
     private func toggleFavorite() async {
-        guard let account = app.account, let client = app.client else { return }
-        _ = try? await client.favorite(account: account, itemID: item.id, value: !item.userData.isFavorite)
-        app.viewerChanged(itemID: item.id)
+        await app.toggleFavorite(item)
     }
 }
 
@@ -409,7 +487,7 @@ struct Shelf: View {
         #if os(iOS)
         if textSize.isAccessibilitySize { return wide ? 290 : 195 }
         #endif
-        return isHome && !wide ? platformValue(tv: 224, touch: Theme.posterWidth) : nil
+        return isHome && !wide ? Theme.posterWidth : nil
     }
 
     /// The row goes on elsewhere: a last card that opens all of it.
@@ -421,10 +499,12 @@ struct Shelf: View {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.headingSpacing) {
             if let headingRoute {
-                NavigationLink(value: headingRoute) { Label(title, systemImage: "chevron.forward") }
-                    .accessibilityLabel("Open " + title).padding(.horizontal, Theme.gutter)
+                NavigationLink(value: headingRoute) { Text(title) }
+                    .buttonStyle(HeadingLinkStyle())
+                    .accessibilityLabel(tr("Open {title}", ["title": title])).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, Theme.gutter)
             } else { SectionHeader(title: title).padding(.horizontal, Theme.gutter) }
             ScrollView(.horizontal, showsIndicators: false) {
                 // Plain HStack: inside a lazy vertical stack, a LazyHStack measured 0 tall before it had
@@ -442,7 +522,7 @@ struct Shelf: View {
                 }
                 .padding(.horizontal, Theme.gutter)
                 #if os(tvOS)
-                .padding(.vertical, 24)
+                .padding(.vertical, 4)
                 #endif
             }
             .scrollClipDisabled()
@@ -473,8 +553,8 @@ struct Shelf: View {
         let across = cardWidth ?? (wide ? Theme.wideWidth : Theme.posterWidth)
         return NavigationLink(value: route) {
             VStack(spacing: 10) {
-                Image(systemName: "square.grid.2x2").font(.title3)
-                Text(words).font(.subheadline.weight(.semibold))
+                Image(systemName: "square.grid.2x2").look(.rowHeading)
+                Text(words).look(.cardTitle)
             }
             .frame(width: across, height: across * (wide ? 9 / 16 : square ? 1 : 1.5))
             .background(Theme.surface)
@@ -483,10 +563,25 @@ struct Shelf: View {
             #endif
         }
         #if os(tvOS)
-        .buttonStyle(.card)
+        .buttonStyle(.lookCard)
         #else
         .buttonStyle(.plain)
         #endif
-        .accessibilityLabel("\(words) \(title)")
+        .accessibilityLabel(commas([words, title]))
     }
 }
+
+#if os(tvOS)
+/// The time in the corner of a page, for whoever wants it (Settings, Clock).
+struct CornerClock: View {
+    @AppStorage(LookSettings.clock) private var on = true
+    var body: some View {
+        if on {
+            TimelineView(.everyMinute) { tick in
+                Text(tick.date, style: .time).look(.facts, .semibold, digits: true).foregroundStyle(Theme.text)
+                    .padding(.horizontal, Theme.gutter).padding(.top, 62)
+            }
+        }
+    }
+}
+#endif

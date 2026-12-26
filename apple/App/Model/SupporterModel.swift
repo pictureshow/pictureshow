@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) Legitimate LLC.
 import Foundation
+import PictureshowCore
 import StoreKit
 import SwiftUI
 
@@ -26,12 +27,12 @@ enum SupporterStoreFailure: Error, Equatable {
         }
     }
 
-    var message: LocalizedStringKey {
+    var message: String {
         switch self {
-        case .paymentsRestricted: "Purchases are unavailable on this device or Apple Account."
-        case .productUnavailable: "The Supporter subscription is not available in the App Store."
-        case .network: "Could not reach the App Store. Check your connection and try again later."
-        case .other: "Could not complete the App Store request. Try again later."
+        case .paymentsRestricted: tr("Purchases are unavailable on this device or Apple Account.")
+        case .productUnavailable: tr("The Supporter subscription is not available in the App Store.")
+        case .network: tr("Could not reach the App Store. Check your connection and try again later.")
+        case .other: tr("Could not complete the App Store request. Try again later.")
         }
     }
 }

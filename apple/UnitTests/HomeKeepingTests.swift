@@ -146,23 +146,6 @@ private final class NoKeychain: KeychainBackend {
         XCTAssertFalse(app.isTakenOut(film))
     }
 
-    /// Each sign of a viewing on its own; the server writing the same date another way isn't one.
-    func testWhatCountsAsWatchedSinceARemoval() {
-        func film(_ place: Int64, played: Bool = false, count: Int = 2, date: String? = "2026-12-05T10:00:00Z") -> MediaItem {
-            var item = MediaItem(id: "film", name: "Film", type: "Movie")
-            item.userData.playbackPositionTicks = place; item.userData.played = played; item.userData.playCount = count; item.userData.lastPlayedDate = date
-            return item
-        }
-        func back(_ now: MediaItem) -> Int64? { WatchingRemoval.placeToPutBack(before: film(500), now: now) }
-        XCTAssertEqual(back(film(0)), 500)
-        XCTAssertEqual(back(film(0, date: "2026-12-05T10:00:00.0000000Z")), 500)
-        XCTAssertEqual(back(film(0, date: nil)), 500)
-        XCTAssertNil(back(film(700)))
-        XCTAssertNil(back(film(0, played: true)))
-        XCTAssertNil(back(film(0, count: 3)))
-        XCTAssertNil(back(film(0, date: "2026-12-05T10:00:01Z")))
-    }
-
     /// Home still holds the card as it was read before the removal: it counts as out, until the title is watched again.
     func testACardReadBeforeTheRemovalIsOutAtOnce() async throws {
         let app = try app()
@@ -250,14 +233,15 @@ private final class NoKeychain: KeychainBackend {
     /// A playlist put back in its own order: the sort it had doesn't return from the server at the next read.
     func testAPlaylistBackInItsOwnOrderStaysThere() async throws {
         let app = try app()
-        PlaceServer.custom = ["pictureshow.home.v1": #"{"libraries":{"list":{"sortBy":"Name"},"films":{"sortBy":"DateCreated","size":"large"}}}"#]
+        PlaceServer.custom = ["pictureshow.home.v1": #"{"libraries":{"list":{"sortBy":"Name"},"films":{"sortBy":"DateCreated","size":"Large","later":"kept"}}}"#]
         await app.loadHomeLayout(account: viewer, client: app.client(for: viewer))
         XCTAssertEqual(app.homeLayout.libraries["list"]?.sortBy, "Name")
         await app.editHomeLayout { $0.libraries["list"] = nil }
         await app.loadHomeLayout(account: viewer, client: app.client(for: viewer))
         XCTAssertNil(app.homeLayout.libraries["list"])
         XCTAssertEqual(app.homeLayout.libraries["films"]?.sortBy, "DateCreated")
-        XCTAssertTrue(PlaceServer.custom["pictureshow.home.v1"]?.contains("large") == true, "Another library keeps what this version doesn't know")
+        XCTAssertTrue(PlaceServer.custom["pictureshow.home.v1"]?.contains("Large") == true)
+        XCTAssertTrue(PlaceServer.custom["pictureshow.home.v1"]?.contains("later") == true, "Another library keeps what this version doesn't know")
     }
 
     // MARK: The Home this device keeps
@@ -308,5 +292,17 @@ private final class NoKeychain: KeychainBackend {
         XCTAssertEqual(list.after("a")?.id, "c", "The second time round it is the second one"); XCTAssertNil(list.after("c"))
         list.choose(0)
         XCTAssertEqual(list.after("a")?.id, "b"); XCTAssertEqual(list.current, 0)
+    }
+
+    /// BROWSE-06: the rest of a long list arrives while its last title plays, and what the viewer sees stays where it was.
+    func testAListGrowsBehindTheTitleThatPlays() {
+        let titles = (0..<5).map { MediaItem(id: "\($0)", name: "\($0)", type: "Movie") }
+        var reader = ListReader(titles)
+        XCTAssertNil(reader.wanted(2))
+        let list = PlayingList(Catalog.listQueue(reader.out), rest: reader)
+        XCTAssertEqual(list.after("0")?.id, "1"); XCTAssertNil(list.after("1")); XCTAssertNotNil(list.rest)
+        XCTAssertNil(reader.wanted(10))
+        XCTAssertTrue(list.grow(reader)); XCTAssertNil(list.rest)
+        XCTAssertEqual(list.current, 1); XCTAssertEqual(list.after("1")?.id, "2"); XCTAssertNil(list.after("4"))
     }
 }

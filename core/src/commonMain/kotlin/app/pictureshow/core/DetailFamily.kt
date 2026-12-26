@@ -42,11 +42,12 @@ fun personFacts(person: MediaItem, today: String): String? {
 }
 
 /**
- * CAT-30a: the still for a trailer card. A YouTube trailer shows the video's own thumbnail (`hqdefault`, 480x360, whose
- * 16:9 middle fills a wide card); any other address has no picture of its own, so the card draws its placeholder rather
- * than borrowing the title's backdrop. Executed by `detail-family.json` (`trailer-thumbnail`).
+ * CAT-30a: the picture an online trailer's own address gives its card: none, whatever the address. Asking YouTube for a
+ * video's still would tell it which titles somebody looks at; the app contacts it only when a trailer is opened. The card
+ * shows [secondBackdropUrl] or its named tint. Executed by `detail-family.json` (`trailer-thumbnail`).
  */
-fun trailerThumbnailUrl(url: String): String? = youTubeVideoId(url)?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+@Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+fun trailerThumbnailUrl(url: String): String? = null
 
 /** A chapter card's words (CAT-33): its name ("Chapter 3" when the file has none) and where it starts ("1:02:03"). */
 data class ChapterCard(val index: Int, val name: String, val start: String, val startTicks: Long)
@@ -226,6 +227,15 @@ fun episodeTitle(item: MediaItem): String {
     if (y.toInt() != premiere.year || m.toInt() != premiere.month || d.toInt() != premiere.day) return item.name
     return item.name.substring(match.range.last + 1).trim().ifBlank { item.name }
 }
+
+/** An episode's number where it means something to a viewer: not a date in disguise (`episodeCode`). */
+fun episodeNumber(item: MediaItem): Int? = item.indexNumber?.takeIf { it in 1 until 1000 && episodeCode(item) != null }
+
+/**
+ * CAT-06b: an episode where its season is named already: "4. Code of Honor"; one numbered by date is its title alone.
+ * Executed by `detail-family.json` (`numbered-episode-title`).
+ */
+fun numberedEpisodeTitle(item: MediaItem): String = listOfNotNull(episodeNumber(item)?.toString(), episodeTitle(item)).joinToString(". ")
 
 /**
  * The same rule for a file-name episode code: clip importers name a saved video "s2025.e013075 - This is FUN", and

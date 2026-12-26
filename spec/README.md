@@ -16,8 +16,8 @@ the older phone snapshot. Later source moves made to execute the vectors retain 
   as the screen's individual requirements. It records known gaps and unrun checks separately from intended acceptance.
 - [vectors](vectors/README.md) contains language-neutral JSON fixtures with exact expected outputs, request payloads,
   response inputs and source provenance. Run these JSON files unchanged against each platform's implementation.
-- [design/tokens.json](design/tokens.json) contains stable, typed dotted names, resolved values, units and source
-  provenance. [The design guide](design/README.md) explains TV/touch modes and platform generation.
+- [design/tokens.json](design/tokens.json) holds the look's numbers under stable, typed dotted names.
+  [The design guide](design/README.md) says how to read them, the rules around them and the screens' positions.
 
 A native feature can use platform controls and accessibility conventions while preserving its observable contract.
 A platform's codec, container, HDR, subtitle and audio route capabilities are measured inputs. They are not copied

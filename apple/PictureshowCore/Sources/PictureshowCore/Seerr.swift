@@ -244,7 +244,12 @@ public struct SeerrConfig: Codable, Equatable, Sendable {
     public var url: String
     public var mode: SeerrMode
     public var user: SeerrUser
-    public init(url: String, mode: SeerrMode, user: SeerrUser) { self.url = url; self.mode = mode; self.user = user }
+    /// What Seerr said about itself when the viewer connected without encryption (`SeerrClient.serverKey`).
+    public var serverKey: String?
+    public init(url: String, mode: SeerrMode, user: SeerrUser, serverKey: String? = nil) { self.url = url; self.mode = mode; self.user = user; self.serverKey = serverKey }
+
+    /// Connected before Seerr was asked who it is: nothing to compare with, so no sign-in goes there until the viewer connects again.
+    public var connectAgain: Bool { (serverKey ?? "").isEmpty && WhoAnswers.plain(url) != nil }
 }
 
 /// The secret half. Never printed: description, debug description and reflection are redacted.
@@ -400,6 +405,8 @@ public enum SeerrError: String, Error, Sendable {
     case unreachable = "UNREACHABLE", password = "PASSWORD", apiKey = "API_KEY", expired = "EXPIRED", permission = "PERMISSION"
     case quota = "QUOTA", alreadyRequested = "ALREADY_REQUESTED", blocked = "BLOCKED", notLinked = "NOT_LINKED", server = "SERVER"
     case address = "ADDRESS", storage = "STORAGE"
+    /// Not sent, without encryption: somebody else answers at the address; `SeerrConfig.connectAgain`; this Seerr doesn't say who it is.
+    case another = "ANOTHER", connectAgain = "CONNECT_AGAIN", needsHTTPS = "NEEDS_HTTPS"
 }
 
 /// A failed answer in the viewer's terms. Seerr v3.5.2: wrong Jellyfin password 401 INVALID_CREDENTIALS; no session

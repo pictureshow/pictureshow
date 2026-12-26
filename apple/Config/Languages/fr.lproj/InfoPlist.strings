@@ -1,0 +1,4 @@
+/* The questions iOS and tvOS ask on Pictureshow's behalf. */
+"NSLocalNetworkUsageDescription" = "Pictureshow trouve votre serveur Jellyfin et vos autres appareils équipés de Pictureshow sur ce réseau.";
+"NSFaceIDUsageDescription" = "Pictureshow vérifie que c’est bien vous avant de connecter cet appareil.";
+"NSCameraUsageDescription" = "Pictureshow lit le code affiché sur un nouvel appareil pour que vous puissiez le connecter.";

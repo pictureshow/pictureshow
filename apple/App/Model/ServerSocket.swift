@@ -91,6 +91,12 @@ final class ServerSocket: ObservableObject {
         while !Task.isCancelled, self.account?.key == account.key {
             guard let request = requestFor(account) else { return }
             state = .connecting
+            guard await SignInGate.check(account.server) == .go else {
+                try? await Task.sleep(for: .seconds(delay))
+                delay = min(delay * 2, 30)
+                continue
+            }
+            guard !Task.isCancelled else { return }
             let socket = session.webSocketTask(with: request)
             task = socket
             socket.resume()

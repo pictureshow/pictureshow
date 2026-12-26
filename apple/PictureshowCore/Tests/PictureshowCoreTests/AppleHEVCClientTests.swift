@@ -42,14 +42,11 @@ final class AppleHEVCClientTests: XCTestCase {
              "MediaStreams": [["Index": 2, "Type": "Audio", "Codec": "aac"]]]]])
     }
     private func setupClient() throws -> (JellyfinClient, QualificationReads) {
-        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "apple-hevc-profiles", withExtension: "json", subdirectory: "Fixtures"))
-        let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
-        let cases = try XCTUnwrap(envelope["cases"] as? [[String: Any]])
-        let input = try XCTUnwrap(cases.first { $0["id"] as? String == "measured-main-hd-prefers-fmp4-keeps-avc" }?["input"] as? [String: Any])
-        let caps = try JSONDecoder().decode(DeviceCapabilities.self, from: JSONSerialization.data(withJSONObject: input["capabilities"]!))
+        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "hevc-encoder-target", withExtension: "json", subdirectory: "Fixtures"))
+        let caps = try JSONDecoder().decode(DeviceCapabilities.self, from: Data(contentsOf: fixture))
         let reads = QualificationReads(caps), config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HEVCClientProtocol.self]
-        let client = JellyfinClient(deviceID: "install", session: URLSession(configuration: config), supportsHEVC: true,
+        let client = JellyfinClient(deviceID: "install", session: URLSession(configuration: config), video: { .init(hevcLevel: 153, tenBit: true) },
                                     hevcTranscodeCapabilities: { await reads.read() })
         return (client, reads)
     }
@@ -58,7 +55,7 @@ final class AppleHEVCClientTests: XCTestCase {
         HEVCClientProtocol.respond = { request in
             let body = try self.body(request); self.requests.append(body)
             let actual = try JSONSerialization.data(withJSONObject: body["DeviceProfile"]!, options: [.sortedKeys])
-            let baseline = try JSONSerialization.data(withJSONObject: AppleProfile.json(supportsHEVC: true), options: [.sortedKeys])
+            let baseline = try JSONSerialization.data(withJSONObject: AppleProfile.json(video: .init(hevcLevel: 153, tenBit: true)), options: [.sortedKeys])
             XCTAssertEqual(actual, baseline)
             return (200, try self.response(direct: true))
         }
@@ -86,6 +83,22 @@ final class AppleHEVCClientTests: XCTestCase {
         XCTAssertEqual(result.source.id, "source"); XCTAssertEqual(result.startTicks, 300_000_000)
         XCTAssertTrue(AppleHEVCTranscoding.isBounded(result))
         let count = await reads.count; XCTAssertEqual(count, 1)
+    }
+    /// A film the server copies stays copied, on a small screen too, and only a picture it encodes is held to 1080p.
+    func testACopiedFilmIsNotEncodedAgain() async throws {
+        let (client, reads) = try setupClient()
+        HEVCClientProtocol.respond = { request in
+            self.requests.append(try self.body(request))
+            return (200, try self.response(url: "/videos/i/master.m3u8?VideoCodec=h264,hevc&MaxWidth=4096&MaxHeight=4096&TranscodeReasons=ContainerNotSupported,%20AudioChannelsNotSupported"))
+        }
+        let copied = try await client.prepare(account: account, itemID: "i", subtitleIndex: -1, mediaSourceID: "source")
+        XCTAssertEqual(requests.count, 1); XCTAssertTrue(copied.url.query!.contains("MaxWidth=4096"))
+        let count = await reads.count; XCTAssertEqual(count, 0)
+        XCTAssertTrue(copied.isOriginal, "What the player can't play of it can still be converted")
+        HEVCClientProtocol.respond = { _ in (200, try self.response(url: "/videos/i/master.m3u8?VideoCodec=h264&MaxWidth=4096&MaxHeight=4096&TranscodeReasons=ContainerNotSupported")) }
+        let burned = try await client.prepare(account: account, itemID: "i", subtitleIndex: 3, forceTranscode: true, mediaSourceID: "source")
+        XCTAssertFalse(burned.isOriginal)
+        XCTAssertTrue(burned.url.query!.contains("MaxWidth=1920")); XCTAssertTrue(burned.url.query!.contains("MaxHeight=1920"))
     }
     func testUnboundedHEVCProposalRetainsBaselineAVCWithoutOpeningIt() async throws {
         let (client, _) = try setupClient()

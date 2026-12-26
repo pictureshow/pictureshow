@@ -54,6 +54,16 @@ internal fun emptyGridLabel(parent: MediaItem, filters: LibraryFilters = Library
     }
 }
 
+/** The picture over [emptyGridLabel]; the names [tvIcon] knows. */
+internal fun emptyGridIcon(parent: MediaItem): String = when {
+    parent.type == "Playlist" -> "playlist"
+    parent.type == "BoxSet" -> "collection"
+    parent.collectionType == "movies" -> "movies"
+    parent.collectionType == "tvshows" -> "shows"
+    parent.collectionType == "music" -> "music"
+    else -> "libraries"
+}
+
 internal fun filterChipLabel(filters: LibraryFilters): String = filters.constraintKeys().size.let {
     if (it ==
         0

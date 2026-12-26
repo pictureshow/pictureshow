@@ -40,7 +40,7 @@ public struct LiveProgram: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var seasonNumber: Int?
     public var imageTags: [String: String]
     public var backdropImageTags: [String]
-    public init(id: String, name: String = "Untitled program", channelId: String = "", channelName: String? = nil, startDate: String? = nil,
+    public init(id: String, name: String = tr("Untitled program"), channelId: String = "", channelName: String? = nil, startDate: String? = nil,
                 endDate: String? = nil, overview: String? = nil, isSeries: Bool = false, isRepeat: Bool? = nil, timerId: String? = nil,
                 seriesTimerId: String? = nil, episodeTitle: String? = nil, episodeNumber: Int? = nil, seasonNumber: Int? = nil,
                 imageTags: [String: String] = [:], backdropImageTags: [String] = []) {
@@ -58,7 +58,7 @@ public struct LiveProgram: Codable, Equatable, Hashable, Sendable, Identifiable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Untitled program"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? tr("Untitled program")
         channelId = try c.decodeIfPresent(String.self, forKey: .channelId) ?? ""
         channelName = try c.decodeIfPresent(String.self, forKey: .channelName)
         startDate = try c.decodeIfPresent(String.self, forKey: .startDate)
@@ -89,7 +89,7 @@ public struct LiveChannel: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var imageTags: [String: String]
     public var userData: ItemUserData
     public var currentProgram: LiveProgram?
-    public init(id: String, name: String = "Unnamed channel", number: String? = nil, imageTags: [String: String] = [:],
+    public init(id: String, name: String = tr("Unnamed channel"), number: String? = nil, imageTags: [String: String] = [:],
                 userData: ItemUserData = ItemUserData(), currentProgram: LiveProgram? = nil) {
         self.id = id; self.name = name; self.number = number; self.imageTags = imageTags; self.userData = userData; self.currentProgram = currentProgram
     }
@@ -99,7 +99,7 @@ public struct LiveChannel: Codable, Equatable, Hashable, Sendable, Identifiable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Unnamed channel"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? tr("Unnamed channel")
         number = try c.decodeIfPresent(String.self, forKey: .number)
         imageTags = try c.decodeIfPresent([String: String].self, forKey: .imageTags) ?? [:]
         userData = try c.decodeIfPresent(ItemUserData.self, forKey: .userData) ?? ItemUserData()
@@ -187,18 +187,21 @@ public struct LiveSchedule: Equatable, Sendable, CustomStringConvertible {
     public var dirtyFields: Set<String>
     public init(fields: [String: JSONValue], dirtyFields: Set<String> = []) { self.fields = fields; self.dirtyFields = dirtyFields }
     public var id: String { string("Id") ?? "" }
-    public var name: String { string("Name") ?? "Recording" }
+    // For translators: stands where a TV recording's own name would.
+    public var name: String { string("Name") ?? tr("Recording") }
     public var channelId: String { string("ChannelId") ?? "" }
     public var channelName: String? { string("ChannelName") }
     public var programId: String { string("ProgramId") ?? "" }
     public var startDate: String? { string("StartDate") }
     public var endDate: String? { string("EndDate") }
+    // Not shown: a status like the server's own.
     public var status: String { string("Status") ?? "Unknown" }
     public var errorMessage: String? { string("ErrorMessage") ?? string("Error") }
     public var seriesTimerId: String? { string("SeriesTimerId") }
     public func string(_ key: String) -> String? { fields[key]?.primitiveContent }
     public func boolean(_ key: String) -> Bool? { fields[key]?.booleanValue }
     public func int(_ key: String) -> Int? { fields[key]?.primitiveContent.flatMap { Int($0) } }
+    // Not shown: for logs.
     public var description: String { "LiveSchedule(id=\(id), status=\(status), fields=\(fields.keys.sorted()))" }
 }
 
@@ -214,6 +217,7 @@ public struct LiveWrite: Equatable, Sendable {
 }
 
 /// Semantic presentation follows server facts, independently of localized wording.
+// Not shown: semantic tone identifiers for styling and vectors.
 public enum RecordingTone: String, Sendable { case neutral = "Neutral", live = "Live", error = "Error", muted = "Muted" }
 
 public struct LiveTVError: Error, Equatable, Sendable, LocalizedError {

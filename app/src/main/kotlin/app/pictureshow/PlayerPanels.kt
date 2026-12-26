@@ -11,6 +11,8 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,9 +32,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -43,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -76,11 +80,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import app.pictureshow.tv.Button
+import app.pictureshow.tv.Rest
+import app.pictureshow.tv.RowShape
+import app.pictureshow.ui.DarkLook
+import app.pictureshow.ui.Motion
+import app.pictureshow.ui.TvLook
+import app.pictureshow.ui.look.PanelShape
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -164,6 +173,8 @@ internal fun PlayerPanel(
     inActivityWindow: Boolean = false,
     /** Where an unscrolled panel sits; a side sheet unless it says otherwise. */
     alignment: Alignment = Alignment.CenterEnd,
+    /** Over a page, which darkens behind the sheet; over video nothing does. */
+    overPage: Boolean = false,
     content: @Composable PlayerPanelScope.() -> Unit
 ) {
     val activityHost = LocalView.current
@@ -225,6 +236,8 @@ internal fun PlayerPanel(
             window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             val focused = awaitPlayerActivityFocus(activityHost)
             PlaybackDiagnostics.write("panel-close title=$title waitMs=${SystemClock.uptimeMillis() - started} focused=$focused")
+            // The remote is back already; the sheet finishes leaving on its own.
+            if (!motionOff()) kotlinx.coroutines.delay((Motion.sheetOut - (SystemClock.uptimeMillis() - started)).coerceAtLeast(0))
             action()
         }
         SideEffect {
@@ -238,9 +251,26 @@ internal fun PlayerPanel(
                 }
             }
         }
-        PlayerPanelContent(title, scrollable, firstLayout, alignment = alignment) { panelScope.content() }
+        val leaving = closingAction != null
+        var arrived by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { arrived = true }
+        val shade by animateFloatAsState(
+            if (overPage && arrived && !leaving) SHEET_SHADE else 0f,
+            tween(if (leaving) Motion.sheetOut else Motion.sheetIn)
+        )
+        CompositionLocalProvider(LocalSheetLeaving provides leaving) {
+            PlayerPanelContent(
+                title,
+                scrollable,
+                firstLayout.drawBehind { if (shade > 0f) drawRect(DarkLook.page, alpha = shade) },
+                alignment = alignment
+            ) { panelScope.content() }
+        }
     }
 }
+
+/** How far a page darkens behind an open sheet. */
+private const val SHEET_SHADE = .5f
 
 @Composable
 internal fun PlayerPanelContent(
@@ -259,7 +289,7 @@ internal fun PlayerPanelContent(
             Modifier.then(if (side) Modifier.widthIn(max = 680.dp).fillMaxWidth(.85f).fillMaxHeight() else Modifier).testTag("player:panel")
                 .then(
                     if (scrollable) {
-                        Modifier.background(Color(0xF510131C)).verticalScroll(scroll).padding(32.dp)
+                        Modifier.background(DarkLook.panel, PanelShape).verticalScroll(scroll).padding(32.dp)
                     } else {
                         Modifier
                     }
@@ -417,7 +447,7 @@ internal fun TrackChoices(
             if (title != null && sheet) {
                 // One side sheet for every TV list (audio, subtitles, speed, quality, settings): full height, same width.
                 Modifier.tvSheetSurface(TV_SHEET_WIDTH)
-                    .padding(horizontal = 20.dp, vertical = 28.dp)
+                    .padding(horizontal = TV_SHEET_EDGE, vertical = TvLook.marginTop)
             } else {
                 Modifier
             }
@@ -464,12 +494,9 @@ internal fun TrackChoices(
             ) {
                 itemsIndexed(choices, key = { _, choice -> choice.first }) { _, (index, label) ->
                     Button(
-                        scale = ButtonDefaults.scale(focusedScale = 1f),
-                        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
-                        colors = tvSheetRowColors(),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         onClick = { onSelect(index) },
-                        modifier = Modifier.fillMaxWidth().height(TV_SHEET_ROW_HEIGHT).then(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = TV_SHEET_ROW_HEIGHT).then(
                             if (touchEnabled) Modifier.playerTouchClick { onSelect(index) } else Modifier
                         ).testTag("track:$index").semantics {
                             selected = index == selectedIndex
@@ -483,7 +510,9 @@ internal fun TrackChoices(
                                 } else {
                                     Modifier
                                 }
-                            )
+                            ),
+                        rest = Rest.Clear,
+                        shape = RowShape
                     ) {
                         TvSheetRowContent(
                             label,
@@ -511,7 +540,7 @@ internal fun TrackChoices(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    LocalContentColor provides Color(0xFFB8BFCE),
+                    LocalContentColor provides DarkLook.second,
                     androidx.tv.material3.LocalTextStyle provides MaterialTheme.typography.bodySmall
                 ) { footer() }
             }
@@ -572,7 +601,6 @@ internal fun SeekPanel(
         }
     )
     Button(
-        scale = playerButtonScale(),
         onClick = { seek(-backMs) },
         modifier = Modifier.focusRequester(first).testTag("seek:back")
             .semantics { stateDescription = position }
@@ -581,13 +609,12 @@ internal fun SeekPanel(
         Text(back, modifier = Modifier.clearAndSetSemantics { contentDescription = "Seek. $back" })
     }
     Button(
-        scale = playerButtonScale(),
         onClick = { seek(forwardMs) },
         enabled = forwardEnabled,
         modifier = Modifier.testTag("seek:forward")
             .semantics { stateDescription = position }
     ) { Text(skipLabel(forward = true, forwardMs)) }
-    Button(scale = playerButtonScale(), onClick = onDismiss) { Text("Done") }
+    Button(onClick = onDismiss) { Text("Done") }
     LaunchedEffect(windowFocused) {
         if (windowFocused) {
             androidx.compose.runtime.withFrameNanos { }
@@ -604,7 +631,7 @@ internal fun SeekPanel(
 internal fun EmptyTrackPanel(notice: String, onClose: () -> Unit, action: Pair<String, () -> Unit>? = null) {
     val close = remember { FocusRequester() }
     Column(
-        Modifier.background(Color(0xF510131C)).padding(32.dp).testTag("player:track-empty"),
+        Modifier.background(DarkLook.panel, PanelShape).padding(32.dp).testTag("player:track-empty"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(notice, style = MaterialTheme.typography.titleMedium)

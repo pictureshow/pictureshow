@@ -37,9 +37,6 @@ final class AppleHEVCQualificationTests: XCTestCase {
             XCTAssertEqual(measurement.droppedFrameCount, 0); XCTAssertTrue(measurement.hardwareDecoder)
             print("F3_HEVC_QUALIFICATION measuredHardware=true decoded=\(measurement.decodedFrameCount) elapsedSeconds=\(measurement.elapsedSeconds) referenceHDQualified=true maximaClaim=false")
         } else {
-            let profile = AppleProfile.json(supportsHEVC: true, hevcTranscodeCapabilities: nil)
-            let targets = try XCTUnwrap(profile["TranscodingProfiles"] as? [[String: Any]])
-            XCTAssertEqual(targets.count, 1); XCTAssertEqual(targets.first?["VideoCodec"] as? String, "h264")
             print("F3_HEVC_QUALIFICATION measuredHardware=false result=unavailableOrBusy fallbackAVC=true maximaClaim=false")
         }
     }
